@@ -13,6 +13,38 @@ A full-stack AI-powered conversational assistant built using Java, Spring Boot, 
 - **Conversation Management:** Create, rename, delete, and maintain chat history.
 - **User Data Isolation:** Keep conversations and memories scoped to authenticated users.
 
+
+## Application Screenshots
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="screenshots/01-login.png" width="100%" alt="Login and Registration"/>
+      <p align="center"><b>Login & Registration</b></p>
+    </td>
+    <td width="50%">
+      <img src="screenshots/02-chat.png" width="100%" alt="AI Chat Interface"/>
+      <p align="center"><b>AI Chat Interface</b></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="screenshots/03-conversation.png" width="100%" alt="Conversation History"/>
+      <p align="center"><b>Conversation History</b></p>
+    </td>
+    <td width="50%">
+      <img src="screenshots/04-conversation-response.png" width="100%" alt="Conversation with RAG"/>
+      <p align="center"><b>Conversation with RAG</b></p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="screenshots/05-memory.png" width="70%" alt="Memory Management"/>
+      <p align="center"><b>Memory Management</b></p>
+    </td>
+  </tr>
+</table>
+
 ## Technology Stack
 
 ### Backend
