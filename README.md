@@ -102,7 +102,7 @@ The application follows a frontend-backend architecture.
 6. When the user asks a question, the application generates a query embedding.
 7. Relevant document chunks are retrieved using vector similarity search.
 8. Retrieved context is provided to Gemini to generate a context-aware response.
-9. User can update preference for getting detailed or brief answers. The model responds back with the selected preferences.
+9. User preferences, such as brief or detailed response styles, are incorporated into response generation.
 
 ## Personalized Memory Workflow
 
@@ -129,7 +129,6 @@ The application follows a frontend-backend architecture.
 - Node.js and npm
 - PostgreSQL with pgvector
 - Google Gemini API key
-- Google Cloud project key associated with the gemini api key
 
 ### Backend Configuration
 
