@@ -13,6 +13,7 @@ A full-stack AI-powered conversational assistant built using Java, Spring Boot, 
 - **Conversation Management:** Create, rename, delete, and maintain chat history.
 - **User Data Isolation:** Keep conversations and memories scoped to authenticated users.
 
+## Live Preview - [Here🔗](https://personalizedrag.netlify.app/)
 
 ## Application Screenshots
 
