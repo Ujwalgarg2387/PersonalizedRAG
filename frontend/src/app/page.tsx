@@ -1,10 +1,10 @@
-
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Alert,
+  AppBar,
   Avatar,
   Box,
   Button,
@@ -20,7 +20,7 @@ import {
   ListItemIcon,
   ListItemText,
   Paper,
-  Stack,
+  Skeleton,
   Toolbar,
   Typography,
 } from "@mui/material";
@@ -31,36 +31,25 @@ import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutlined";
 import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import TaskAltIcon from "@mui/icons-material/TaskAlt";
 import LogoutIcon from "@mui/icons-material/Logout";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import ArrowForwardIosIcon from "@mui/icons-material/ArrowForwardIos";
+import MenuIcon from "@mui/icons-material/Menu";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 
-import api from "@/lib/api";
+import { chatApi } from "@/lib/chatApi";
+import { documentApi } from "@/lib/documentApi";
 import { useAuthStore } from "@/store/authStore";
+import { Brand } from "@/components/AuthShell";
+import type { Conversation } from "@/app/types/chat";
+import type { DocumentItem } from "@/app/types/document";
 
-// ==================== INTERFACES ====================
+const drawerWidth = 256;
 
-interface DocumentItem {
-  id: string;
-  originalFilename: string;
-  contentType: string;
-  fileSize: number;
-  status: "UPLOADED" | "PROCESSING" | "COMPLETED" | "FAILED";
-  errorMessage?: string | null;
-  createdAt: string;
-}
-
-interface ConversationItem {
-  id: string;
-  title: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-const drawerWidth = 250;
-
-// ==================== HELPER FUNCTIONS ====================
+const cardSx = {
+  borderRadius: "16px",
+  boxShadow: "0 1px 2px rgba(15,23,42,0.04)",
+};
 
 function formatFileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -80,21 +69,32 @@ function formatDate(date: string) {
   });
 }
 
-function StatusChip({
-  status,
-}: {
-  status: DocumentItem["status"];
-}) {
-  const color =
-    status === "COMPLETED"
-      ? "success"
-      : status === "FAILED"
-        ? "error"
-        : status === "PROCESSING"
-          ? "warning"
-          : "default";
+const statusStyles = {
+  UPLOADED: { label: "Uploaded", color: "#475569", bg: "#F1F5F9" },
+  PROCESSING: { label: "Processing", color: "#B45309", bg: "#FEF3C7" },
+  COMPLETED: { label: "Indexed", color: "#15803D", bg: "#DCFCE7" },
+  FAILED: { label: "Failed", color: "#B91C1C", bg: "#FEE2E2" },
+};
 
-  return <Chip size="small" label={status} color={color} />;
+function StatusChip({ status }: { status: DocumentItem["status"] }) {
+  const { label, color, bg } = statusStyles[status];
+
+  return (
+    <Chip
+      size="small"
+      label={label}
+      sx={{ color, bgcolor: bg, fontWeight: 600 }}
+    />
+  );
+}
+
+function fileColors(filename: string) {
+  const name = filename.toLowerCase();
+
+  if (name.endsWith(".pdf")) return { color: "#DC2626", bg: "#FEF2F2" };
+  if (name.endsWith(".docx")) return { color: "#2563EB", bg: "#EFF6FF" };
+
+  return { color: "#0F766E", bg: "#F0FDFA" };
 }
 
 // ==================== DASHBOARD ====================
@@ -109,13 +109,18 @@ export default function DashboardPage() {
   // ==================== STATES ====================
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const [pageError, setPageError] = useState("");
   const [notice, setNotice] = useState("");
+  const [noticeType, setNoticeType] = useState<"success" | "warning" | "info">(
+    "success"
+  );
 
   const [actionDocumentId, setActionDocumentId] = useState<string | null>(
     null
@@ -127,13 +132,13 @@ export default function DashboardPage() {
     setPageError("");
 
     try {
-      const [documentsResponse, conversationsResponse] = await Promise.all([
-        api.get<DocumentItem[]>("/documents"),
-        api.get<ConversationItem[]>("/conversations"),
+      const [documentList, conversationList] = await Promise.all([
+        documentApi.getDocuments(),
+        chatApi.getConversations(),
       ]);
 
-      setDocuments(documentsResponse.data);
-      setConversations(conversationsResponse.data);
+      setDocuments(documentList);
+      setConversations(conversationList);
     } catch (error: any) {
       setPageError(
         error.response?.data?.message ||
@@ -173,13 +178,7 @@ export default function DashboardPage() {
 
   // ==================== DOCUMENT UPLOAD ====================
 
-  const handleUpload = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-
-    if (!file) return;
-
+  const uploadFile = async (file: File) => {
     setNotice("");
     setPageError("");
 
@@ -193,37 +192,29 @@ export default function DashboardPage() {
 
     if (!isAllowed) {
       setPageError("Only PDF, DOCX and TXT files are supported.");
-      event.target.value = "";
       return;
     }
 
     if (file.size > 20 * 1024 * 1024) {
       setPageError("File size must not exceed 20 MB.");
-      event.target.value = "";
       return;
     }
 
     setUploading(true);
 
     try {
-      const formData = new FormData();
+      const uploadedDocument = await documentApi.uploadDocument(file);
 
-      formData.append("file", file);
-
-      const uploadResponse = await api.post<DocumentItem>(
-        "/documents/upload",
-        formData
-      );
-
-      const uploadedDocument = uploadResponse.data;
-
+      setNoticeType("info");
       setNotice("Document uploaded. Starting indexing...");
 
       try {
-        await api.post(`/documents/${uploadedDocument.id}/index`);
+        await documentApi.indexDocument(uploadedDocument.id);
 
+        setNoticeType("success");
         setNotice("Document uploaded and indexed successfully.");
       } catch {
+        setNoticeType("warning");
         setNotice(
           "Document uploaded, but indexing failed. You can retry indexing from the document list."
         );
@@ -236,8 +227,25 @@ export default function DashboardPage() {
       );
     } finally {
       setUploading(false);
-      event.target.value = "";
     }
+  };
+
+  const handleUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+
+    // Reset so the same file can be selected again.
+    event.target.value = "";
+
+    if (file) uploadFile(file);
+  };
+
+  const handleDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    setDragging(false);
+
+    const file = event.dataTransfer.files?.[0];
+
+    if (file && !uploading) uploadFile(file);
   };
 
   // ==================== INDEX DOCUMENT ====================
@@ -249,17 +257,18 @@ export default function DashboardPage() {
     setNotice("");
 
     try {
-      await api.post(`/documents/${documentId}/index`);
+      await documentApi.indexDocument(documentId);
 
+      setNoticeType("success");
       setNotice("Document indexed successfully.");
 
       await loadDashboard();
     } catch (error: any) {
+      await loadDashboard();
+
       setPageError(
         error.response?.data?.message || "Document indexing failed."
       );
-
-      await loadDashboard();
     } finally {
       setActionDocumentId(null);
     }
@@ -278,8 +287,9 @@ export default function DashboardPage() {
     setNotice("");
 
     try {
-      await api.delete(`/documents/${documentId}`);
+      await documentApi.deleteDocument(documentId);
 
+      setNoticeType("success");
       setNotice("Document deleted successfully.");
 
       await loadDashboard();
@@ -296,225 +306,381 @@ export default function DashboardPage() {
     (document) => document.status === "COMPLETED"
   ).length;
 
+  const stats = [
+    {
+      label: "Total documents",
+      value: documents.length,
+      icon: <DescriptionOutlinedIcon />,
+      color: "#4F46E5",
+      bg: "#EEF2FF",
+    },
+    {
+      label: "Indexed documents",
+      value: completedDocuments,
+      icon: <TaskAltIcon />,
+      color: "#15803D",
+      bg: "#DCFCE7",
+    },
+    {
+      label: "Conversations",
+      value: conversations.length,
+      icon: <ChatBubbleOutlineIcon />,
+      color: "#0F766E",
+      bg: "#CCFBF1",
+    },
+  ];
+
+  const navItems = [
+    { label: "Dashboard", icon: <DashboardOutlinedIcon />, target: null },
+    {
+      label: "My Documents",
+      icon: <FolderOutlinedIcon />,
+      target: "documents-section",
+    },
+    {
+      label: "Conversations",
+      icon: <ChatBubbleOutlineIcon />,
+      target: "conversations-section",
+    },
+  ];
+
+  const goTo = (target: string | null) => {
+    setMobileOpen(false);
+
+    // "My Documents" has its own page.
+    if (target === "documents-section") {
+      router.push("/documents");
+      return;
+    }
+
+    if (target === "conversations-section"){
+      router.push("/chat")
+      return;
+    }
+
+    // Wait for the mobile drawer to close before scrolling.
+    setTimeout(() => {
+      if (!target) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      document.getElementById(target)?.scrollIntoView({ behavior: "smooth" });
+    }, 100);
+  };
 
   if (!accessToken) {
     return (
-        <Box
-            sx={{
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                height: "100dvh",
-            }}
-        >
-            <CircularProgress />
-        </Box>
+      <Box sx={{ display: "grid", placeItems: "center", height: "100dvh" }}>
+        <CircularProgress />
+      </Box>
     );
-}
+  }
+
+  // ==================== SIDEBAR ====================
+
+  const sidebar = (
+    <Box sx={{ height: "100%", display: "flex", flexDirection: "column" }}>
+      <Box sx={{ px: 3, py: 2.5 }}>
+        <Brand />
+      </Box>
+
+      <List sx={{ px: 2 }}>
+        {navItems.map((item) => (
+          <ListItemButton
+            key={item.label}
+            selected={item.target === null}
+            onClick={() => goTo(item.target)}
+            sx={{
+              mb: 0.5,
+              borderRadius: "10px",
+              color: "text.secondary",
+              "&.Mui-selected, &.Mui-selected:hover": {
+                bgcolor: "primary.light",
+                color: "primary.main",
+              },
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: 40, color: "inherit" }}>
+              {item.icon}
+            </ListItemIcon>
+            <ListItemText
+              primary={item.label}
+              slotProps={{ primary: { sx: { fontWeight: 600 } } }}
+            />
+          </ListItemButton>
+        ))}
+      </List>
+
+      {/* USER PROFILE */}
+      <Box sx={{ mt: "auto", p: 2 }}>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1.25,
+            p: 1.25,
+            border: 1,
+            borderColor: "divider",
+            borderRadius: "12px",
+          }}
+        >
+          <Avatar sx={{ bgcolor: "primary.main", width: 36, height: 36 }}>
+            {user?.name?.charAt(0)?.toUpperCase() || "U"}
+          </Avatar>
+
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
+              {user?.name || "User"}
+            </Typography>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              noWrap
+              sx={{ display: "block" }}
+            >
+              {user?.email || ""}
+            </Typography>
+          </Box>
+
+          <IconButton
+            size="small"
+            onClick={handleLogout}
+            title="Sign out"
+            aria-label="Sign out"
+          >
+            <LogoutIcon fontSize="small" />
+          </IconButton>
+        </Box>
+      </Box>
+    </Box>
+  );
+
+  const drawerPaperSx = {
+    width: drawerWidth,
+    boxSizing: "border-box",
+    borderColor: "divider",
+  };
 
   // ==================== UI ====================
 
   return (
-    <Box
-      sx={{
-        display: "flex",
-        minHeight: "100vh",
-        bgcolor: "#F8FAFC",
-      }}
-    >
-      {/* ==================== SIDEBAR ==================== */}
-
-      <Drawer
-        variant="permanent"
+    <Box sx={{ display: "flex", minHeight: "100dvh", bgcolor: "background.default" }}>
+      {/* Mobile top bar */}
+      <AppBar
+        position="fixed"
+        color="inherit"
+        elevation={0}
         sx={{
-          width: drawerWidth,
-          flexShrink: 0,
-          "& .MuiDrawer-paper": {
-            width: drawerWidth,
-            boxSizing: "border-box",
-            borderRight: "1px solid #E2E8F0",
-            bgcolor: "#FFFFFF",
-          },
+          display: { md: "none" },
+          borderBottom: 1,
+          borderColor: "divider",
         }}
       >
-        <Toolbar sx={{ px: 3 }}>
-          <AutoAwesomeIcon color="primary" sx={{ mr: 1.5 }} />
-
-          <Typography variant="h6" sx={{ fontWeight: 700 }}>
-            Personal AI
-          </Typography>
+        <Toolbar sx={{ gap: 1.5 }}>
+          <IconButton
+            edge="start"
+            aria-label="Open menu"
+            onClick={() => setMobileOpen(true)}
+          >
+            <MenuIcon />
+          </IconButton>
+          <Brand />
         </Toolbar>
+      </AppBar>
 
-        <Divider />
+      <Box component="nav" sx={{ width: { md: drawerWidth }, flexShrink: { md: 0 } }}>
+        <Drawer
+          variant="temporary"
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          sx={{
+            display: { xs: "block", md: "none" },
+            "& .MuiDrawer-paper": drawerPaperSx,
+          }}
+        >
+          {sidebar}
+        </Drawer>
 
-        <Box sx={{ px: 2, py: 2 }}>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{
-              px: 1,
-              fontWeight: 700,
-            }}
-          >
-            WORKSPACE
-          </Typography>
-
-          <List>
-            <ListItemButton selected>
-              <ListItemIcon>
-                <DashboardOutlinedIcon />
-              </ListItemIcon>
-
-              <ListItemText primary="Dashboard" />
-            </ListItemButton>
-
-            <ListItemButton
-              onClick={() =>
-                document
-                  .getElementById("documents-section")
-                  ?.scrollIntoView({
-                    behavior: "smooth",
-                  })
-              }
-            >
-              <ListItemIcon>
-                <FolderOutlinedIcon />
-              </ListItemIcon>
-
-              <ListItemText primary="My Documents" />
-            </ListItemButton>
-
-            <ListItemButton
-              onClick={() =>
-                document
-                  .getElementById("conversations-section")
-                  ?.scrollIntoView({
-                    behavior: "smooth",
-                  })
-              }
-            >
-              <ListItemIcon>
-                <ChatBubbleOutlineIcon />
-              </ListItemIcon>
-
-              <ListItemText primary="Conversations" />
-            </ListItemButton>
-          </List>
-        </Box>
-
-        {/* USER PROFILE */}
-
-        <Box sx={{ mt: "auto", p: 2 }}>
-          <Divider sx={{ mb: 2 }} />
-
-          <Stack
-            sx={{
-              display: "flex",
-              flexDirection: "row",
-              gap: 1.5,
-              alignItems: "center",
-            }}
-          >
-            <Avatar sx={{ bgcolor: "primary.main" }}>
-              {user?.name?.charAt(0)?.toUpperCase() || "U"}
-            </Avatar>
-
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography sx={{ fontWeight: 600 }} noWrap>
-                {user?.name || "User"}
-              </Typography>
-
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                noWrap
-              >
-                {user?.email || ""}
-              </Typography>
-            </Box>
-
-            <IconButton onClick={handleLogout} title="Sign out">
-              <LogoutIcon />
-            </IconButton>
-          </Stack>
-        </Box>
-      </Drawer>
+        <Drawer
+          variant="permanent"
+          sx={{
+            display: { xs: "none", md: "block" },
+            "& .MuiDrawer-paper": drawerPaperSx,
+          }}
+        >
+          {sidebar}
+        </Drawer>
+      </Box>
 
       {/* ==================== MAIN CONTENT ==================== */}
+      <Box component="main" sx={{ flexGrow: 1, minWidth: 0 }}>
+        <Toolbar sx={{ display: { md: "none" } }} />
 
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          minWidth: 0,
-        }}
-      >
-        <Toolbar />
-
-        <Container maxWidth="xl" sx={{ py: 4 }}>
-
-          {/* HEADER */}
-
-          <Stack
+        <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
+          {/* HERO */}
+          <Box
             sx={{
+              p: { xs: 3, md: 4 },
+              mb: 3,
+              borderRadius: "20px",
+              color: "#fff",
               display: "flex",
-              flexDirection: {
-                xs: "column",
-                sm: "row",
-              },
+              flexDirection: { xs: "column", sm: "row" },
+              alignItems: { xs: "flex-start", sm: "center" },
               justifyContent: "space-between",
-              alignItems: {
-                xs: "flex-start",
-                sm: "center",
-              },
-              gap: 2,
-              mb: 4,
+              gap: 3,
+              background:
+                "radial-gradient(circle at 90% 0%, rgba(165,180,252,0.4), transparent 45%), linear-gradient(120deg, #312E81 0%, #4F46E5 100%)",
             }}
           >
-            <Box>
-              <Typography variant="h4">
-                Dashboard
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="h4" component="h1" sx={{ overflowWrap: "anywhere" }}>
+                Welcome back, {user?.name?.split(" ")[0] || "there"}
               </Typography>
-
-              <Typography
-                color="text.secondary"
-                sx={{ mt: 0.5 }}
-              >
+              <Typography sx={{ mt: 1, color: "#E0E7FF" }}>
                 Your personal knowledge workspace.
               </Typography>
             </Box>
 
-            <Stack
+            <Button
+              variant="contained"
+              endIcon={<ArrowForwardIcon />}
+              onClick={() => router.push("/chat")}
               sx={{
-                display: "flex",
-                flexDirection: "row",
-                gap: 1,
-                alignItems: "center",
+                flexShrink: 0,
+                bgcolor: "#fff",
+                color: "primary.dark",
+                "&:hover": { bgcolor: "#EEF2FF" },
               }}
             >
-              <IconButton
-                onClick={loadDashboard}
-                title="Refresh dashboard"
-              >
-                <RefreshIcon />
-              </IconButton>
+              Open AI Chat
+            </Button>
+          </Box>
 
-              <Button
+          {/* NOTIFICATIONS */}
+          {pageError && (
+            <Alert severity="error" onClose={() => setPageError("")} sx={{ mb: 2 }}>
+              {pageError}
+            </Alert>
+          )}
+
+          {notice && (
+            <Alert severity={noticeType} onClose={() => setNotice("")} sx={{ mb: 2 }}>
+              {notice}
+            </Alert>
+          )}
+
+          {/* STATISTICS */}
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+              gap: 2,
+              mb: 3,
+            }}
+          >
+            {stats.map((stat) => (
+              <Paper
+                key={stat.label}
                 variant="outlined"
-                startIcon={<ChatBubbleOutlineIcon />}
-                onClick={() => router.push("/chat")}
+                sx={{ ...cardSx, p: 2.5, display: "flex", alignItems: "center", gap: 2 }}
               >
-                Open AI Chat
-              </Button>
+                <Box
+                  sx={{
+                    width: 48,
+                    height: 48,
+                    flexShrink: 0,
+                    borderRadius: "12px",
+                    display: "grid",
+                    placeItems: "center",
+                    color: stat.color,
+                    bgcolor: stat.bg,
+                  }}
+                >
+                  {stat.icon}
+                </Box>
+                <Box>
+                  <Typography variant="h5">
+                    {loading ? <Skeleton width={32} /> : stat.value}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {stat.label}
+                  </Typography>
+                </Box>
+              </Paper>
+            ))}
+          </Box>
 
-              <Button
-                variant="contained"
-                startIcon={<CloudUploadOutlinedIcon />}
-                onClick={() => fileInputRef.current?.click()}
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.7fr) minmax(0, 1fr)" },
+              gap: 3,
+              alignItems: "start",
+            }}
+          >
+            {/* ==================== DOCUMENTS ==================== */}
+            <Paper
+              id="documents-section"
+              variant="outlined"
+              sx={{ ...cardSx, p: { xs: 2, sm: 3 }, scrollMarginTop: 80 }}
+            >
+              <Box sx={{ display: "flex", justifyContent: "space-between", gap: 2, mb: 2 }}>
+                <Box>
+                  <Typography variant="h6">My Documents</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Files uploaded to your knowledge base.
+                  </Typography>
+                </Box>
+                <IconButton
+                  onClick={loadDashboard}
+                  title="Refresh dashboard"
+                  aria-label="Refresh dashboard"
+                  sx={{ alignSelf: "center" }}
+                >
+                  <RefreshIcon />
+                </IconButton>
+              </Box>
+
+              {/* Drag and drop upload area */}
+              <Box
+                component="button"
+                type="button"
                 disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(event: React.DragEvent) => {
+                  event.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={(event: React.DragEvent) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+                    setDragging(false);
+                  }
+                }}
+                onDrop={handleDrop}
+                sx={{
+                  width: "100%",
+                  p: 3,
+                  font: "inherit",
+                  textAlign: "center",
+                  cursor: uploading ? "progress" : "pointer",
+                  border: "2px dashed",
+                  borderRadius: "12px",
+                  borderColor: dragging ? "primary.main" : "#CBD5E1",
+                  bgcolor: dragging ? "primary.light" : "#F8FAFC",
+                  transition: "background-color .2s, border-color .2s",
+                  "&:hover": { borderColor: "primary.main", bgcolor: "primary.light" },
+                }}
               >
-                {uploading ? "Uploading..." : "Upload document"}
-              </Button>
+                <CloudUploadOutlinedIcon color="primary" sx={{ fontSize: 34 }} />
+                <Typography sx={{ fontWeight: 600 }}>
+                  {uploading ? "Uploading..." : "Drop a file here or click to upload"}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  PDF, DOCX or TXT, up to 20 MB
+                </Typography>
+              </Box>
 
               <input
                 ref={fileInputRef}
@@ -523,421 +689,159 @@ export default function DashboardPage() {
                 accept=".pdf,.docx,.txt"
                 onChange={handleUpload}
               />
-            </Stack>
-          </Stack>
 
-          {/* NOTIFICATIONS */}
+              {uploading && <LinearProgress sx={{ mt: 1.5, borderRadius: "10px" }} />}
 
-          {pageError && (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {pageError}
-            </Alert>
-          )}
+              {loading ? (
+                <Box sx={{ mt: 2 }}>
+                  {[1, 2, 3].map((key) => (
+                    <Skeleton key={key} height={56} />
+                  ))}
+                </Box>
+              ) : documents.length === 0 ? (
+                <Box sx={{ textAlign: "center", py: 4 }}>
+                  <Typography sx={{ fontWeight: 600 }}>No documents yet</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Upload your first file to get started.
+                  </Typography>
+                </Box>
+              ) : (
+                <Box sx={{ mt: 1 }}>
+                  {documents.map((item, index) => {
+                    const { color, bg } = fileColors(item.originalFilename);
 
-          {notice && (
-            <Alert severity="success" sx={{ mb: 2 }}>
-              {notice}
-            </Alert>
-          )}
+                    return (
+                      <Box key={item.id}>
+                        {index > 0 && <Divider />}
 
-          {uploading && (
-            <LinearProgress sx={{ mb: 2 }} />
-          )}
-
-          {/* DASHBOARD STATISTICS */}
-
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                sm: "repeat(3, 1fr)",
-              },
-              gap: 2,
-              mb: 4,
-            }}
-          >
-            <Paper variant="outlined" sx={{ p: 3 }}>
-              <Typography
-                color="text.secondary"
-                variant="body2"
-              >
-                Total documents
-              </Typography>
-
-              <Typography variant="h4" sx={{ mt: 1 }}>
-                {documents.length}
-              </Typography>
-            </Paper>
-
-            <Paper variant="outlined" sx={{ p: 3 }}>
-              <Typography
-                color="text.secondary"
-                variant="body2"
-              >
-                Indexed documents
-              </Typography>
-
-              <Typography variant="h4" sx={{ mt: 1 }}>
-                {completedDocuments}
-              </Typography>
-            </Paper>
-
-            <Paper variant="outlined" sx={{ p: 3 }}>
-              <Typography
-                color="text.secondary"
-                variant="body2"
-              >
-                Conversations
-              </Typography>
-
-              <Typography variant="h4" sx={{ mt: 1 }}>
-                {conversations.length}
-              </Typography>
-            </Paper>
-          </Box>
-
-          {/* WELCOME BANNER */}
-
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 3,
-              mb: 4,
-              background:
-                "linear-gradient(110deg, #EEF2FF, #F8FAFC)",
-            }}
-          >
-            <Stack
-              sx={{
-                display: "flex",
-                flexDirection: {
-                  xs: "column",
-                  sm: "row",
-                },
-                alignItems: {
-                  xs: "flex-start",
-                  sm: "center",
-                },
-                gap: 2,
-              }}
-            >
-              <Avatar
-                sx={{
-                  bgcolor: "primary.main",
-                  width: 48,
-                  height: 48,
-                }}
-              >
-                <AutoAwesomeIcon />
-              </Avatar>
-
-              <Box>
-                <Typography
-                  variant="h6"
-                  sx={{ fontWeight: 700 }}
-                >
-                  Your knowledge, in one place
-                </Typography>
-
-                <Typography color="text.secondary">
-                  Upload your documents to build your personal
-                  searchable knowledge base.
-                </Typography>
-              </Box>
-            </Stack>
-          </Paper>
-
-          {/* ==================== DOCUMENTS ==================== */}
-
-          <Paper
-            id="documents-section"
-            variant="outlined"
-            sx={{
-              p: 3,
-              mb: 4,
-              scrollMarginTop: 24,
-            }}
-          >
-            <Stack
-              sx={{
-                display: "flex",
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
-                mb: 2,
-              }}
-            >
-              <Box>
-                <Typography
-                  variant="h6"
-                  sx={{ fontWeight: 700 }}
-                >
-                  My Documents
-                </Typography>
-
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                >
-                  Files uploaded to your knowledge base.
-                </Typography>
-              </Box>
-            </Stack>
-
-            {loading ? (
-              <Box
-                sx={{
-                  display: "flex",
-                  justifyContent: "center",
-                  py: 5,
-                }}
-              >
-                <CircularProgress />
-              </Box>
-            ) : documents.length === 0 ? (
-              <Box
-                sx={{
-                  textAlign: "center",
-                  py: 5,
-                }}
-              >
-                <CloudUploadOutlinedIcon
-                  sx={{
-                    fontSize: 44,
-                    color: "text.secondary",
-                  }}
-                />
-
-                <Typography
-                  sx={{
-                    mt: 1,
-                    fontWeight: 600,
-                  }}
-                >
-                  No documents yet
-                </Typography>
-
-                <Typography
-                  color="text.secondary"
-                  variant="body2"
-                >
-                  Upload your first PDF, DOCX or TXT file to get started.
-                </Typography>
-
-                <Button
-                  sx={{ mt: 2 }}
-                  variant="outlined"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Upload your first document
-                </Button>
-              </Box>
-            ) : (
-              <Stack
-                divider={<Divider flexItem />}
-                spacing={0}
-              >
-                {documents.map((item) => (
-                  <Stack
-                    key={item.id}
-                    sx={{
-                      display: "flex",
-                      flexDirection: {
-                        xs: "column",
-                        sm: "row",
-                      },
-                      alignItems: {
-                        xs: "flex-start",
-                        sm: "center",
-                      },
-                      gap: 2,
-                      py: 2,
-                    }}
-                  >
-                    <DescriptionOutlinedIcon color="action" />
-
-                    <Box
-                      sx={{
-                        flex: 1,
-                        minWidth: 0,
-                      }}
-                    >
-                      <Typography
-                        sx={{ fontWeight: 600 }}
-                        noWrap
-                      >
-                        {item.originalFilename}
-                      </Typography>
-
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                      >
-                        {formatFileSize(item.fileSize)} · Uploaded{" "}
-                        {formatDate(item.createdAt)}
-                      </Typography>
-
-                      {item.errorMessage && (
-                        <Typography
-                          variant="caption"
-                          color="error"
+                        <Box
                           sx={{
-                            display: "block",
+                            display: "flex",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            gap: 1.5,
+                            py: 2,
                           }}
                         >
-                          {item.errorMessage}
-                        </Typography>
-                      )}
-                    </Box>
+                          <Box
+                            sx={{
+                              width: 42,
+                              height: 42,
+                              borderRadius: "10px",
+                              display: "grid",
+                              placeItems: "center",
+                              color,
+                              bgcolor: bg,
+                            }}
+                          >
+                            <DescriptionOutlinedIcon fontSize="small" />
+                          </Box>
 
-                    <StatusChip status={item.status} />
+                          <Box sx={{ flex: "1 1 160px", minWidth: 0 }}>
+                            <Typography noWrap title={item.originalFilename} sx={{ fontWeight: 600 }}>
+                              {item.originalFilename}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {formatFileSize(item.fileSize)} · Uploaded{" "}
+                              {formatDate(item.createdAt)}
+                            </Typography>
+                            {item.errorMessage && (
+                              <Typography variant="caption" color="error" sx={{ display: "block" }}>
+                                {item.errorMessage}
+                              </Typography>
+                            )}
+                          </Box>
 
-                    {(item.status === "UPLOADED" ||
-                      item.status === "FAILED") && (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          disabled={actionDocumentId === item.id}
-                          onClick={() => handleIndex(item.id)}
-                        >
-                          {actionDocumentId === item.id
-                            ? "Indexing..."
-                            : "Retry indexing"}
-                        </Button>
-                      )}
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 1, ml: "auto" }}>
+                            <StatusChip status={item.status} />
 
-                    <IconButton
-                      color="error"
-                      title="Delete document"
-                      onClick={() => handleDelete(item.id)}
+                            {(item.status === "UPLOADED" || item.status === "FAILED") && (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                disabled={actionDocumentId === item.id}
+                                onClick={() => handleIndex(item.id)}
+                              >
+                                {actionDocumentId === item.id ? "Indexing..." : "Retry indexing"}
+                              </Button>
+                            )}
+
+                            <IconButton
+                              size="small"
+                              title="Delete document"
+                              aria-label={`Delete ${item.originalFilename}`}
+                              onClick={() => handleDelete(item.id)}
+                              sx={{
+                                color: "text.secondary",
+                                "&:hover": { color: "error.main", bgcolor: "#FEF2F2" },
+                              }}
+                            >
+                              <DeleteOutlineIcon fontSize="small" />
+                            </IconButton>
+                          </Box>
+                        </Box>
+                      </Box>
+                    );
+                  })}
+                </Box>
+              )}
+            </Paper>
+
+            {/* ==================== CONVERSATIONS ==================== */}
+            <Paper
+              id="conversations-section"
+              variant="outlined"
+              sx={{ ...cardSx, p: { xs: 2, sm: 3 }, scrollMarginTop: 80 }}
+            >
+              <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
+                <Typography variant="h6">Recent Conversations</Typography>
+                <Button size="small" onClick={() => router.push("/chat")}>
+                  View all
+                </Button>
+              </Box>
+
+              {loading ? (
+                [1, 2, 3].map((key) => <Skeleton key={key} height={52} />)
+              ) : conversations.length === 0 ? (
+                <Box sx={{ py: 3, textAlign: "center" }}>
+                  <ChatBubbleOutlineIcon color="disabled" sx={{ fontSize: 36 }} />
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                    No conversations yet. Start a new one with your AI assistant.
+                  </Typography>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    sx={{ mt: 2 }}
+                    onClick={() => router.push("/chat")}
+                  >
+                    Start chatting
+                  </Button>
+                </Box>
+              ) : (
+                <List disablePadding>
+                  {conversations.slice(0, 5).map((conversation) => (
+                    <ListItemButton
+                      key={conversation.id}
+                      onClick={() => router.push(`/chat?conversationId=${conversation.id}`)}
+                      sx={{ borderRadius: "10px", px: 1, py: 1 }}
                     >
-                      <DeleteOutlineIcon />
-                    </IconButton>
-                  </Stack>
-                ))}
-              </Stack>
-            )}
-          </Paper>
-
-          
-{/* ==================== CONVERSATIONS ==================== */}
-
-<Paper
-  id="conversations-section"
-  variant="outlined"
-  sx={{
-    p: 3,
-    scrollMarginTop: 24,
-  }}
->
-  {/* Section header */}
-  <Stack
-    sx={{
-      display: "flex",
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-      mb: 2,
-    }}
-  >
-    <Box>
-      <Typography variant="h6" sx={{ fontWeight: 700 }}>
-        Recent Conversations
-      </Typography>
-
-      <Typography
-        color="text.secondary"
-        variant="body2"
-      >
-        Your recent chats with your personal assistant.
-      </Typography>
-    </Box>
-
-    <Button
-      size="small"
-      endIcon={<ArrowForwardIosIcon sx={{ fontSize: "12px !important" }} />}
-      onClick={() => router.push("/chat")}
-    >
-      View all
-    </Button>
-  </Stack>
-
-  {loading ? (
-    <Box sx={{ display: "flex", justifyContent: "center", py: 3 }}>
-      <CircularProgress size={24} />
-    </Box>
-  ) : conversations.length === 0 ? (
-    <Box sx={{ py: 3 }}>
-      <Typography color="text.secondary">
-        No conversations yet. Start a new conversation with your AI assistant.
-      </Typography>
-
-      <Button
-        variant="outlined"
-        size="small"
-        sx={{ mt: 2 }}
-        onClick={() => router.push("/chat")}
-      >
-        Start chatting
-      </Button>
-    </Box>
-  ) : (
-    <List disablePadding>
-      {conversations.slice(0, 5).map((conversation) => (
-        <ListItemButton
-          key={conversation.id}
-          onClick={() =>
-            router.push(`/chat?conversationId=${conversation.id}`)
-          }
-          sx={{
-            borderRadius: 2,
-            mb: 0.5,
-            px: 1.5,
-            py: 1.5,
-            "&:hover": {
-              bgcolor: "#F1F5F9",
-            },
-          }}
-        >
-          <ListItemIcon sx={{ minWidth: 42 }}>
-            <ChatBubbleOutlineIcon color="action" />
-          </ListItemIcon>
-
-          <ListItemText
-  primary={
-    <Typography
-      variant="body1"
-      sx ={{fontWeight:600}}
-      noWrap
-    >
-      {conversation.title || "New conversation"}
-    </Typography>
-  }
-  secondary={
-    <Typography
-      variant="caption"
-      color="text.secondary"
-    >
-      Last updated {formatDate(conversation.updatedAt)}
-    </Typography>
-  }
-/>
-
-          <ArrowForwardIosIcon
-            sx={{
-              fontSize: 15,
-              color: "text.secondary",
-              ml: 1,
-            }}
-          />
-        </ListItemButton>
-      ))}
-    </List>
-  )}
-</Paper>
-
-
+                      <ListItemIcon sx={{ minWidth: 42 }}>
+                        <ChatBubbleOutlineIcon fontSize="small" color="primary" />
+                      </ListItemIcon>
+                      <ListItemText
+                        primary={conversation.title || "New conversation"}
+                        secondary={`Last updated ${formatDate(conversation.updatedAt)}`}
+                        slotProps={{
+                          primary: { noWrap: true, sx: { fontWeight: 600 } },
+                          secondary: { variant: "caption" },
+                        }}
+                      />
+                    </ListItemButton>
+                  ))}
+                </List>
+              )}
+            </Paper>
+          </Box>
         </Container>
       </Box>
     </Box>

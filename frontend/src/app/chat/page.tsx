@@ -19,6 +19,7 @@ import {
     Avatar,
     Box,
     Button,
+    ButtonBase,
     CircularProgress,
     Divider,
     Dialog,
@@ -27,9 +28,12 @@ import {
     DialogContentText,
     DialogTitle,
     IconButton,
+    InputAdornment,
+    InputBase,
     Paper,
     Stack,
     TextField,
+    Tooltip,
     Typography,
     Menu,
     MenuItem,
@@ -46,18 +50,24 @@ import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import SendIcon from "@mui/icons-material/Send";
 import MenuIcon from "@mui/icons-material/Menu";
 import CloseIcon from "@mui/icons-material/Close";
-import MenuBookOutlinedIcon from "@mui/icons-material/MenuBookOutlined";
+import SearchIcon from "@mui/icons-material/Search";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import CheckIcon from "@mui/icons-material/Check";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import SummarizeOutlinedIcon from "@mui/icons-material/SummarizeOutlined";
+import LightbulbOutlinedIcon from "@mui/icons-material/LightbulbOutlined";
+import ChecklistIcon from "@mui/icons-material/Checklist";
+import HelpOutlineIcon from "@mui/icons-material/HelpOutlineOutlined";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import LogoutIcon from "@mui/icons-material/Logout";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import Link from "next/link";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 
 import api from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
+import { Brand } from "@/components/AuthShell";
 import { chatApi } from "@/lib/chatApi";
 import type {
     Conversation,
@@ -65,6 +75,29 @@ import type {
     ChatMessage,
     ChatResponse,
 } from "@/app/types/chat";
+
+// --------------------------------------------------
+// Starter prompts
+// --------------------------------------------------
+
+const suggestions = [
+    {
+        icon: <SummarizeOutlinedIcon />,
+        text: "Summarise my most important documents",
+    },
+    {
+        icon: <LightbulbOutlinedIcon />,
+        text: "What are the key ideas in my notes?",
+    },
+    {
+        icon: <ChecklistIcon />,
+        text: "List the action items in my files",
+    },
+    {
+        icon: <HelpOutlineIcon />,
+        text: "Quiz me on what I have uploaded",
+    },
+];
 
 // --------------------------------------------------
 // Animations
@@ -105,7 +138,7 @@ function TypingIndicator() {
                 sx={{
                     px: 2,
                     py: 1.5,
-                    borderRadius: 3,
+                    borderRadius: "4px 16px 16px 16px",
                     display: "flex",
                     alignItems: "center",
                     gap: 0.7,
@@ -228,6 +261,11 @@ function ChatContent() {
     } | null>(null);
 
     const bottomRef = useRef<HTMLDivElement>(null);
+    const inputRef = useRef<HTMLTextAreaElement>(null);
+
+    // Sidebar search and copy button
+    const [search, setSearch] = useState("");
+    const [copiedId, setCopiedId] = useState<string | null>(null);
 
     const [profileMenuAnchor, setProfileMenuAnchor] =
         useState<null | HTMLElement>(null);
@@ -279,6 +317,27 @@ function ChatContent() {
 
         return error.response?.data?.message || fallback;
     };
+
+    const handleCopy = async (message: ChatMessage) => {
+        try {
+            await navigator.clipboard.writeText(message.content);
+            setCopiedId(message.id);
+            setTimeout(() => setCopiedId(null), 1500);
+        } catch {
+            setError("Unable to copy the answer.");
+        }
+    };
+
+    const handleSuggestion = (text: string) => {
+        setInput(text);
+        inputRef.current?.focus();
+    };
+
+    const filteredConversations = conversations.filter((conversation) =>
+        (conversation.title || "New conversation")
+            .toLowerCase()
+            .includes(search.trim().toLowerCase())
+    );
 
     // --------------------------------------------------
     // Fetch conversations
@@ -710,6 +769,7 @@ useEffect(() => {
     setActiveConversationId(null);
     setMessages([]);
     setInput("");
+    setSearch("");
     setError("");
     setMessagesLoading(false);
     setLoading(true); // the init effect sets it back to false after loading
@@ -733,275 +793,223 @@ useEffect(() => {
             }}
         >
             {/* Sidebar header */}
-
-            <Box sx={{ p: 2.5 }}>
-                <Stack
+            <Box sx={{ px: 2, pt: 2.5, pb: 1.5 }}>
+                <Box
                     sx={{
-                        flexDirection: "row",
+                        px: 1,
+                        display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
                     }}
                 >
-                    <Stack
-                        sx={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: 1,
-                        }}
-                    >
-                        <AutoAwesomeIcon color="primary" />
-
-                        <Typography
-                            variant="h6"
-                            sx={{ fontWeight: 700 }}
-                        >
-                            Personal AI
-                        </Typography>
-                    </Stack>
+                    <Brand />
 
                     {isMobile && (
                         <IconButton
-                            onClick={() =>
-                                setMobileSidebarOpen(false)
-                            }
+                            onClick={() => setMobileSidebarOpen(false)}
                             aria-label="Close sidebar"
                         >
                             <CloseIcon />
                         </IconButton>
                     )}
-                </Stack>
+                </Box>
 
                 <Button
                     fullWidth
                     variant="contained"
                     startIcon={<AddIcon />}
                     onClick={createConversation}
-                    sx={{ mt: 3 }}
+                    sx={{ mt: 2.5 }}
                 >
                     New conversation
                 </Button>
+
+                <Box
+                    sx={{
+                        mt: 1.5,
+                        px: 1.5,
+                        py: 0.5,
+                        borderRadius: "10px",
+                        border: 1,
+                        borderColor: "divider",
+                        bgcolor: "#F8FAFC",
+                        "&:focus-within": { borderColor: "primary.main" },
+                    }}
+                >
+                    <InputBase
+                        fullWidth
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder="Search conversations"
+                        inputProps={{ "aria-label": "Search conversations" }}
+                        startAdornment={
+                            <InputAdornment position="start">
+                                <SearchIcon fontSize="small" />
+                            </InputAdornment>
+                        }
+                        sx={{ fontSize: 14 }}
+                    />
+                </Box>
             </Box>
 
-            <Divider />
-
-            <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{
-                    px: 2.5,
-                    py: 2,
-                    fontWeight: 700,
-                }}
-            >
-                YOUR CONVERSATIONS
-            </Typography>
-
             {/* Conversation history */}
-
-            <Box
-                sx={{
-                    flex: 1,
-                    overflowY: "auto",
-                    px: 1.5,
-                }}
-            >
+            <Box sx={{ flex: 1, overflowY: "auto", px: 2, pb: 1 }}>
                 {loading ? (
-                    <Stack
-                        sx={{
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: 1.5,
-                            py: 5,
-                        }}
-                    >
+                    <Box sx={{ display: "grid", placeItems: "center", py: 5 }}>
                         <CircularProgress size={24} />
-
-                        <Typography
-                            variant="caption"
-                            color="text.secondary"
-                        >
-                            Loading conversations...
-                        </Typography>
-                    </Stack>
+                    </Box>
                 ) : (
                     <>
-                        {conversations.map((conversation) => (
-                            <Stack
-                                key={conversation.id}
-                                sx={{
-                                    flexDirection: "row",
-                                    mb: 0.5,
-                                    alignItems: "center",
-                                    borderRadius: 2,
-                                    gap: 0.5,
-                                    bgcolor:
-                                        activeConversationId === conversation.id
-                                            ? "#EEF2FF"
-                                            : "transparent",
-                                    "&:hover": {
-                                        bgcolor: "#F1F5F9",
-                                    },
-                                    "&:hover .delete-conversation-button": {
-                                        opacity: 1,
-                                    },
-                                }}
-                            >
+                        {filteredConversations.map((conversation) => {
+                            const active =
+                                activeConversationId === conversation.id;
+
+                            return (
                                 <Box
-                                    onClick={() =>
-                                        handleSelectConversation(
-                                            conversation.id
-                                        )
-                                    }
+                                    key={conversation.id}
                                     sx={{
-                                        flex: 1,
-                                        minWidth: 0,
-                                        p: 1.5,
-                                        cursor: "pointer",
-                                    }}
-                                >
-                                    <Typography
-                                        variant="body2"
-                                        sx={{
-                                            fontWeight: 600,
-                                            color:
-                                                activeConversationId === conversation.id
-                                                    ? "primary.main"
-                                                    : "text.primary",
-                                        }}
-                                        noWrap
-                                    >
-                                        {conversation.title ||
-                                            "New conversation"}
-                                    </Typography>
-
-                                    <Typography
-                                        variant="caption"
-                                        color="text.secondary"
-                                    >
-                                        {new Date(
-                                            conversation.updatedAt
-                                        ).toLocaleDateString()}
-                                    </Typography>
-                                </Box>
-
-                                <IconButton
-                                    size="small"
-                                    aria-label="Rename conversation"
-                                    title="Rename conversation"
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-
-                                        setSelectedRenameConversation(
-                                            conversation
-                                        );
-
-                                        setRenameTitle(
-                                            conversation.title || ""
-                                        );
-
-                                        setRenameDialogOpen(true);
-                                    }}
-                                >
-                                    <EditOutlinedIcon fontSize="small" />
-                                </IconButton>
-
-                                <IconButton
-                                    className="delete-conversation-button"
-                                    size="small"
-                                    title="Delete conversation"
-                                    aria-label={`Delete ${conversation.title || "conversation"}`}
-                                    onClick={(event) =>
-                                        handleDeleteClick(
-                                            event,
-                                            conversation
-                                        )
-                                    }
-                                    sx={{
-                                        mr: 0.75,
-                                        color: "text.secondary",
-                                        opacity: 0.65,
-                                        transition: "all 0.2s ease",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        mb: 0.5,
+                                        pr: 0.5,
+                                        borderRadius: "10px",
+                                        bgcolor: active
+                                            ? "primary.light"
+                                            : "transparent",
                                         "&:hover": {
-                                            color: "error.main",
-                                            bgcolor: "#FEE2E2",
+                                            bgcolor: active
+                                                ? "primary.light"
+                                                : "#F1F5F9",
                                         },
                                     }}
                                 >
-                                    <DeleteOutlineIcon fontSize="small" />
-                                </IconButton>
-                            </Stack>
-                        ))}
+                                    <ButtonBase
+                                        onClick={() =>
+                                            handleSelectConversation(
+                                                conversation.id
+                                            )
+                                        }
+                                        sx={{
+                                            flex: 1,
+                                            minWidth: 0,
+                                            display: "block",
+                                            textAlign: "left",
+                                            px: 1.5,
+                                            py: 1,
+                                            borderRadius: "10px",
+                                        }}
+                                    >
+                                        <Typography
+                                            variant="body2"
+                                            noWrap
+                                            sx={{
+                                                fontWeight: 600,
+                                                color: active
+                                                    ? "primary.main"
+                                                    : "text.primary",
+                                            }}
+                                        >
+                                            {conversation.title ||
+                                                "New conversation"}
+                                        </Typography>
+                                        <Typography
+                                            variant="caption"
+                                            color="text.secondary"
+                                        >
+                                            {new Date(
+                                                conversation.updatedAt
+                                            ).toLocaleDateString("en-IN", {
+                                                day: "numeric",
+                                                month: "short",
+                                            })}
+                                        </Typography>
+                                    </ButtonBase>
 
-                        {conversations.length === 0 && (
+                                    <IconButton
+                                        size="small"
+                                        aria-label="Rename conversation"
+                                        title="Rename conversation"
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            setSelectedRenameConversation(
+                                                conversation
+                                            );
+                                            setRenameTitle(
+                                                conversation.title || ""
+                                            );
+                                            setRenameDialogOpen(true);
+                                        }}
+                                    >
+                                        <EditOutlinedIcon sx={{ fontSize: 17 }} />
+                                    </IconButton>
+
+                                    <IconButton
+                                        size="small"
+                                        title="Delete conversation"
+                                        aria-label={`Delete ${conversation.title || "conversation"}`}
+                                        onClick={(event) =>
+                                            handleDeleteClick(
+                                                event,
+                                                conversation
+                                            )
+                                        }
+                                        sx={{
+                                            "&:hover": {
+                                                color: "error.main",
+                                                bgcolor: "#FEE2E2",
+                                            },
+                                        }}
+                                    >
+                                        <DeleteOutlineIcon sx={{ fontSize: 17 }} />
+                                    </IconButton>
+                                </Box>
+                            );
+                        })}
+
+                        {filteredConversations.length === 0 && (
                             <Typography
                                 variant="body2"
                                 color="text.secondary"
-                                sx={{
-                                    px: 1,
-                                    py: 2,
-                                }}
+                                sx={{ px: 1, py: 2, textAlign: "center" }}
                             >
-                                No conversations yet.
+                                {conversations.length === 0
+                                    ? "No conversations yet."
+                                    : "No matching conversations."}
                             </Typography>
                         )}
                     </>
                 )}
             </Box>
 
-            <Divider />
-
             {/* User profile */}
-
-
-            <Box sx={{ mt: "auto", pt: 1 }}>
-                <Box
+            <Box sx={{ p: 2 }}>
+                <ButtonBase
                     onClick={handleProfileMenuOpen}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            setProfileMenuAnchor(event.currentTarget);
-                        }
-                    }}
                     sx={{
+                        width: "100%",
                         display: "flex",
-                        alignItems: "center",
-                        gap: 1.5,
-                        p: 1.2,
-                        borderRadius: 2,
-                        cursor: "pointer",
-                        transition: "background-color 0.2s",
-                        "&:hover": {
-                            bgcolor: "action.hover",
-                        },
+                        textAlign: "left",
+                        gap: 1.25,
+                        p: 1.25,
+                        border: 1,
+                        borderColor: "divider",
+                        borderRadius: "12px",
+                        "&:hover": { bgcolor: "action.hover" },
                     }}
                 >
-                    <Avatar
-                        sx={{
-                            width: 36,
-                            height: 36,
-                            bgcolor: "primary.main",
-                            fontWeight: 600,
-                            fontSize: 15,
-                        }}
-                    >
+                    <Avatar sx={{ width: 36, height: 36, bgcolor: "primary.main" }}>
                         {user?.name?.charAt(0)?.toUpperCase() || "U"}
                     </Avatar>
 
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography
-                            variant="body2"
-                            sx={{ fontWeight: 600 }}
-                            noWrap
-                        >
+                        <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
                             {user?.name || "User"}
                         </Typography>
-
                         <Typography
                             variant="caption"
                             color="text.secondary"
                             noWrap
+                            sx={{ display: "block" }}
                         >
                             {user?.email || ""}
                         </Typography>
@@ -1009,34 +1017,26 @@ useEffect(() => {
 
                     <ExpandLessIcon
                         sx={{
-                            color: "text.secondary",
                             fontSize: 20,
-                            transform: profileMenuOpen
-                                ? "rotate(180deg)"
-                                : "none",
+                            color: "text.secondary",
+                            transform: profileMenuOpen ? "rotate(180deg)" : "none",
                             transition: "transform 0.2s",
                         }}
                     />
-                </Box>
+                </ButtonBase>
 
                 <Menu
                     anchorEl={profileMenuAnchor}
                     open={profileMenuOpen}
                     onClose={handleProfileMenuClose}
-                    anchorOrigin={{
-                        vertical: "top",
-                        horizontal: "left",
-                    }}
-                    transformOrigin={{
-                        vertical: "bottom",
-                        horizontal: "left",
-                    }}
+                    anchorOrigin={{ vertical: "top", horizontal: "left" }}
+                    transformOrigin={{ vertical: "bottom", horizontal: "left" }}
                     slotProps={{
                         paper: {
                             sx: {
                                 width: 250,
                                 mb: 1,
-                                borderRadius: 2.5,
+                                borderRadius: "12px",
                                 border: 1,
                                 borderColor: "divider",
                                 boxShadow: 4,
@@ -1054,10 +1054,7 @@ useEffect(() => {
                         <ListItemIcon>
                             <SettingsOutlinedIcon fontSize="small" />
                         </ListItemIcon>
-
-                        <ListItemText>
-                            Personalization Settings
-                        </ListItemText>
+                        <ListItemText>Personalization Settings</ListItemText>
                     </MenuItem>
 
                     <Divider />
@@ -1067,42 +1064,25 @@ useEffect(() => {
                             handleProfileMenuClose();
                             handleLogout();
                         }}
-                        sx={{
-                            py: 1.2,
-                            color: "error.main",
-                        }}
+                        sx={{ py: 1.2, color: "error.main" }}
                     >
                         <ListItemIcon>
-                            <LogoutOutlinedIcon
-                                fontSize="small"
-                                color="error"
-                            />
+                            <LogoutOutlinedIcon fontSize="small" color="error" />
                         </ListItemIcon>
-
-                        <ListItemText>
-                            Log out
-                        </ListItemText>
+                        <ListItemText>Log out</ListItemText>
                     </MenuItem>
                 </Menu>
             </Box>
-
         </Box>
     );
 
     if (!accessToken) {
-    return (
-        <Box
-            sx={{
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                height: "100dvh",
-            }}
-        >
-            <CircularProgress />
-        </Box>
-    );
-}
+        return (
+            <Box sx={{ display: "grid", placeItems: "center", height: "100dvh" }}>
+                <CircularProgress />
+            </Box>
+        );
+    }
 
     // --------------------------------------------------
     // Render
@@ -1118,49 +1098,27 @@ useEffect(() => {
                 bgcolor: "#F8FAFC",
             }}
         >
-            {/* ------------------------------------------ */}
             {/* Desktop permanent sidebar */}
-            {/* ------------------------------------------ */}
-
             {!isMobile && (
-                <Box
-                    sx={{
-                        width: 280,
-                        flexShrink: 0,
-                        borderRight: "1px solid #E2E8F0",
-                    }}
-                >
+                <Box sx={{ flexShrink: 0, borderRight: "1px solid #E2E8F0" }}>
                     {sidebarContent}
                 </Box>
             )}
 
-            {/* ------------------------------------------ */}
-            {/* Mobile temporary sidebar */}
-            {/* ------------------------------------------ */}
+            {/* Mobile temporary sidebar. Rendered only on mobile, so the
+                sidebar (and its profile menu) never exists twice. */}
+            {isMobile && (
+                <Drawer
+                    anchor="left"
+                    open={mobileSidebarOpen}
+                    onClose={() => setMobileSidebarOpen(false)}
+                    slotProps={{ paper: { sx: { width: 280, border: "none" } } }}
+                >
+                    {sidebarContent}
+                </Drawer>
+            )}
 
-            <Drawer
-                anchor="left"
-                open={isMobile && mobileSidebarOpen}
-                onClose={() => setMobileSidebarOpen(false)}
-                ModalProps={{
-                    keepMounted: true,
-                }}
-                slotProps={{
-                    paper: {
-                        sx: {
-                            width: 280,
-                            border: "none",
-                        },
-                    },
-                }}
-            >
-                {sidebarContent}
-            </Drawer>
-
-            {/* ------------------------------------------ */}
             {/* Main chat area */}
-            {/* ------------------------------------------ */}
-
             <Box
                 sx={{
                     flex: 1,
@@ -1171,14 +1129,13 @@ useEffect(() => {
                 }}
             >
                 {/* Header */}
-
-                <Stack
+                <Box
                     sx={{
-                        flexDirection: "row",
+                        display: "flex",
                         alignItems: "center",
-                        gap: 2,
+                        gap: 1.5,
                         px: { xs: 1.5, sm: 3 },
-                        py: 2,
+                        py: 1.5,
                         bgcolor: "#FFFFFF",
                         borderBottom: "1px solid #E2E8F0",
                         flexShrink: 0,
@@ -1186,9 +1143,7 @@ useEffect(() => {
                 >
                     {isMobile && (
                         <IconButton
-                            onClick={() =>
-                                setMobileSidebarOpen(true)
-                            }
+                            onClick={() => setMobileSidebarOpen(true)}
                             edge="start"
                             aria-label="Open conversation sidebar"
                         >
@@ -1204,35 +1159,34 @@ useEffect(() => {
                     </IconButton>
 
                     <Box sx={{ minWidth: 0 }}>
-                        <Typography sx={{ fontWeight: 700 }}>
-                            AI Assistant
+                        <Typography noWrap sx={{ fontWeight: 700 }}>
+                            {conversations.find(
+                                (item) => item.id === activeConversationId
+                            )?.title || "AI Assistant"}
                         </Typography>
-
                         <Typography
                             variant="caption"
                             color="text.secondary"
+                            noWrap
+                            sx={{ display: "block" }}
                         >
                             Ask questions about your uploaded documents
                         </Typography>
                     </Box>
-                </Stack>
+                </Box>
 
                 {/* Error message */}
-
                 {error && (
                     <Alert
                         severity="error"
-                        sx={{ m: 2, flexShrink: 0 }}
+                        sx={{ m: 2, mb: 0, flexShrink: 0 }}
                         onClose={() => setError("")}
                     >
                         {error}
                     </Alert>
                 )}
 
-                {/* -------------------------------------- */}
                 {/* Messages area */}
-                {/* -------------------------------------- */}
-
                 <Box
                     onContextMenu={handleContextMenu}
                     sx={{
@@ -1243,333 +1197,290 @@ useEffect(() => {
                         py: 4,
                     }}
                 >
-                    <Box
-                        sx={{
-                            maxWidth: 850,
-                            mx: "auto",
-                        }}
-                    >
-                        {loading ? (
-                            <Stack
-                                sx={{
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    gap: 2,
-                                    py: 8,
-                                }}
-                            >
+                    <Box sx={{ maxWidth: 850, mx: "auto" }}>
+                        {loading || messagesLoading ? (
+                            <Stack sx={{ alignItems: "center", gap: 2, py: 8 }}>
                                 <CircularProgress />
-
-                                <Typography
-                                    color="text.secondary"
-                                    variant="body2"
-                                >
-                                    Loading your chat...
+                                <Typography variant="body2" color="text.secondary">
+                                    {loading
+                                        ? "Loading your chat..."
+                                        : "Loading conversation history..."}
                                 </Typography>
                             </Stack>
-                        ) : !activeConversationId ? (
+                        ) : !activeConversationId && messages.length === 0 ? (
                             /* New conversation welcome screen */
-
-                            <Box
-                                sx={{
-                                    textAlign: "center",
-                                    py: { xs: 8, sm: 12 },
-                                    px: 2,
-                                }}
-                            >
+                            <Box sx={{ textAlign: "center", py: { xs: 2, sm: 7 } }}>
                                 <Box
                                     sx={{
-                                        width: 72,
-                                        height: 72,
-                                        borderRadius: "24px",
-                                        bgcolor: "#EEF2FF",
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "center",
+                                        width: 64,
+                                        height: 64,
                                         mx: "auto",
                                         mb: 3,
+                                        borderRadius: "20px",
+                                        display: "grid",
+                                        placeItems: "center",
+                                        color: "#fff",
+                                        background:
+                                            "linear-gradient(135deg, #312E81, #6366F1)",
                                     }}
                                 >
-                                    <AutoAwesomeIcon
-                                        sx={{
-                                            fontSize: 38,
-                                            color: "primary.main",
-                                        }}
-                                    />
+                                    <AutoAwesomeIcon sx={{ fontSize: 32 }} />
                                 </Box>
 
                                 <Typography
                                     variant="h4"
-                                    sx={{
-                                        fontWeight: 800,
-                                        letterSpacing: "-0.5px",
-                                        fontSize: {
-                                            xs: "1.75rem",
-                                            sm: "2.125rem",
-                                        },
-                                    }}
+                                    sx={{ fontSize: { xs: "1.6rem", sm: "2.125rem" } }}
                                 >
                                     What can I help you with?
                                 </Typography>
 
                                 <Typography
                                     color="text.secondary"
+                                    sx={{ mt: 1.5, maxWidth: 480, mx: "auto" }}
+                                >
+                                    Ask questions about your uploaded documents
+                                    and get answers with sources.
+                                </Typography>
+
+                                <Box
                                     sx={{
-                                        mt: 1.5,
-                                        maxWidth: 480,
-                                        mx: "auto",
-                                        lineHeight: 1.8,
+                                        mt: 4,
+                                        display: "grid",
+                                        gap: 1.5,
+                                        gridTemplateColumns: {
+                                            xs: "1fr",
+                                            sm: "1fr 1fr",
+                                        },
                                     }}
                                 >
-                                    Ask questions about your uploaded
-                                    documents. I'll find relevant
-                                    information from your personal
-                                    knowledge base and provide answers
-                                    with sources.
-                                </Typography>
+                                    {suggestions.map((suggestion) => (
+                                        <ButtonBase
+                                            key={suggestion.text}
+                                            onClick={() =>
+                                                handleSuggestion(suggestion.text)
+                                            }
+                                            sx={{
+                                                display: "flex",
+                                                justifyContent: "flex-start",
+                                                textAlign: "left",
+                                                gap: 1.5,
+                                                p: 2,
+                                                bgcolor: "#fff",
+                                                border: 1,
+                                                borderColor: "divider",
+                                                borderRadius: "12px",
+                                                color: "primary.main",
+                                                "&:hover": {
+                                                    borderColor: "primary.main",
+                                                    bgcolor: "primary.light",
+                                                },
+                                            }}
+                                        >
+                                            {suggestion.icon}
+                                            <Typography
+                                                variant="body2"
+                                                color="text.primary"
+                                            >
+                                                {suggestion.text}
+                                            </Typography>
+                                        </ButtonBase>
+                                    ))}
+                                </Box>
                             </Box>
-                        ) : messagesLoading ? (
-                            /* Loading conversation messages */
-
-                            <Stack
-                                sx={{
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    gap: 2,
-                                    py: 8,
-                                }}
-                            >
-                                <CircularProgress />
-
-                                <Typography
-                                    color="text.secondary"
-                                    variant="body2"
-                                >
-                                    Loading conversation history...
-                                </Typography>
-                            </Stack>
                         ) : messages.length === 0 ? (
                             /* Empty existing conversation */
-
-                            <Box
-                                sx={{
-                                    textAlign: "center",
-                                    py: 12,
-                                    px: 2,
-                                }}
-                            >
+                            <Box sx={{ textAlign: "center", py: 12, px: 2 }}>
                                 <AutoAwesomeIcon
-                                    sx={{
-                                        fontSize: 50,
-                                        color: "primary.main",
-                                        mb: 2,
-                                    }}
+                                    color="primary"
+                                    sx={{ fontSize: 44, mb: 2 }}
                                 />
-
-                                <Typography
-                                    variant="h5"
-                                    sx={{ fontWeight: 700 }}
-                                >
+                                <Typography variant="h5">
                                     What would you like to know?
                                 </Typography>
-
-                                <Typography
-                                    color="text.secondary"
-                                    sx={{ mt: 1 }}
-                                >
-                                    Ask a question about your personal
-                                    knowledge base.
+                                <Typography color="text.secondary" sx={{ mt: 1 }}>
+                                    Ask a question about your personal knowledge base.
                                 </Typography>
                             </Box>
                         ) : (
                             /* Conversation messages */
-
                             <Stack sx={{ gap: 3 }}>
-                                {messages.map((message) => (
-                                    <Stack
-                                        key={message.id}
-                                        sx={{
-                                            flexDirection: "row",
-                                            justifyContent:
-                                                message.role === "USER"
+                                {messages.map((message) => {
+                                    const isUser = message.role === "USER";
+
+                                    return (
+                                        <Box
+                                            key={message.id}
+                                            sx={{
+                                                display: "flex",
+                                                justifyContent: isUser
                                                     ? "flex-end"
                                                     : "flex-start",
-                                            alignItems: "flex-start",
-                                            gap: 2,
-                                        }}
-                                    >
-                                        {message.role === "ASSISTANT" && (
-                                            <Avatar
-                                                sx={{
-                                                    bgcolor: "primary.main",
-                                                    width: 34,
-                                                    height: 34,
-                                                }}
-                                            >
-                                                <AutoAwesomeIcon fontSize="small" />
-                                            </Avatar>
-                                        )}
-
-                                        <Box
-                                            sx={{
-                                                minWidth: 0,
-                                                maxWidth: {
-                                                    xs: "90%",
-                                                    sm: "75%",
-                                                },
-                                                display: "flex",
-                                                flexDirection: "column",
-                                                alignItems:
-                                                    message.role === "USER"
-                                                        ? "flex-end"
-                                                        : "flex-start",
+                                                alignItems: "flex-start",
+                                                gap: 1.5,
                                             }}
                                         >
-                                            <Typography
-                                                variant="body2"
-                                                sx={{
-                                                    fontWeight: 700,
-                                                    mb: 1,
-                                                }}
-                                            >
-                                                {message.role === "USER"
-                                                    ? "You"
-                                                    : "AI Assistant"}
-                                            </Typography>
-
-                                            <Paper
-                                                variant="outlined"
-                                                sx={{
-                                                    p: 2,
-                                                    borderRadius: 2,
-                                                    bgcolor:
-                                                        message.role === "USER"
-                                                            ? "#F1F5F9"
-                                                            : "#FFFFFF",
-                                                    overflowWrap: "anywhere",
-
-                                                    "& p:first-of-type": {
-                                                        mt: 0,
-                                                    },
-
-                                                    "& p:last-child": {
-                                                        mb: 0,
-                                                    },
-
-                                                    "& pre": {
-                                                        overflowX: "auto",
-                                                        p: 2,
-                                                        borderRadius: 1,
-                                                        bgcolor: "#F1F5F9",
-                                                    },
-
-                                                    "& code": {
-                                                        overflowWrap: "anywhere",
-                                                    },
-
-                                                    "& table": {
-                                                        display: "block",
-                                                        overflowX: "auto",
-                                                        borderCollapse: "collapse",
-                                                        width: "100%",
-                                                    },
-
-                                                    "& th, & td": {
-                                                        border: "1px solid #CBD5E1",
-                                                        p: 1,
-                                                        textAlign: "left",
-                                                    },
-
-                                                    "& img": {
-                                                        maxWidth: "100%",
-                                                    },
-                                                }}
-                                            >
-                                                <ReactMarkdown
-                                                    remarkPlugins={[remarkGfm, remarkMath]}
-                                                    rehypePlugins={[rehypeKatex]}
+                                            {!isUser && (
+                                                <Avatar
+                                                    sx={{
+                                                        width: 34,
+                                                        height: 34,
+                                                        bgcolor: "primary.main",
+                                                    }}
                                                 >
-                                                    {message.content}
-                                                </ReactMarkdown>
-                                            </Paper>
+                                                    <AutoAwesomeIcon fontSize="small" />
+                                                </Avatar>
+                                            )}
 
-                                            {/* Citations */}
+                                            <Box
+                                                sx={{
+                                                    minWidth: 0,
+                                                    maxWidth: { xs: "85%", sm: "75%" },
+                                                    display: "flex",
+                                                    flexDirection: "column",
+                                                    alignItems: isUser
+                                                        ? "flex-end"
+                                                        : "flex-start",
+                                                }}
+                                            >
+                                                <Box
+                                                    sx={{
+                                                        maxWidth: "100%",
+                                                        px: 2,
+                                                        py: 1.5,
+                                                        lineHeight: 1.7,
+                                                        overflowWrap: "anywhere",
+                                                        borderRadius: isUser
+                                                            ? "16px 4px 16px 16px"
+                                                            : "4px 16px 16px 16px",
+                                                        bgcolor: isUser
+                                                            ? "primary.main"
+                                                            : "#FFFFFF",
+                                                        color: isUser
+                                                            ? "#FFFFFF"
+                                                            : "text.primary",
+                                                        border: isUser ? 0 : 1,
+                                                        borderColor: "divider",
+                                                        "& a": {
+                                                            color: isUser
+                                                                ? "#FFFFFF"
+                                                                : "primary.main",
+                                                        },
+                                                        "& > :first-of-type": { mt: 0 },
+                                                        "& > :last-child": { mb: 0 },
+                                                        "& pre": {
+                                                            overflowX: "auto",
+                                                            p: 2,
+                                                            borderRadius: "10px",
+                                                            bgcolor: isUser
+                                                                ? "rgba(255,255,255,0.15)"
+                                                                : "#F1F5F9",
+                                                        },
+                                                        "& code": {
+                                                            overflowWrap: "anywhere",
+                                                        },
+                                                        "& table": {
+                                                            display: "block",
+                                                            overflowX: "auto",
+                                                            borderCollapse: "collapse",
+                                                            width: "100%",
+                                                        },
+                                                        "& th, & td": {
+                                                            border: "1px solid #CBD5E1",
+                                                            p: 1,
+                                                            textAlign: "left",
+                                                        },
+                                                        "& img": { maxWidth: "100%" },
+                                                    }}
+                                                >
+                                                    <ReactMarkdown
+                                                        remarkPlugins={[remarkGfm, remarkMath]}
+                                                        rehypePlugins={[rehypeKatex]}
+                                                    >
+                                                        {message.content}
+                                                    </ReactMarkdown>
+                                                </Box>
 
-                                            {message.citations &&
-                                                message.citations.length > 0 && (
-                                                    <Box sx={{ mt: 1.5 }}>
-                                                        <Stack
+                                                {/* Citations */}
+                                                {message.citations &&
+                                                    message.citations.length > 0 && (
+                                                        <Box
                                                             sx={{
-                                                                flexDirection: "row",
+                                                                mt: 1,
+                                                                display: "flex",
+                                                                flexWrap: "wrap",
                                                                 alignItems: "center",
                                                                 gap: 1,
                                                             }}
                                                         >
-                                                            <MenuBookOutlinedIcon
-                                                                fontSize="small"
-                                                                color="action"
-                                                            />
-
                                                             <Typography
                                                                 variant="caption"
+                                                                color="text.secondary"
                                                                 sx={{ fontWeight: 700 }}
                                                             >
                                                                 SOURCES
                                                             </Typography>
-                                                        </Stack>
 
-                                                        <Stack
-                                                            sx={{
-                                                                flexDirection: "row",
-                                                                flexWrap: "wrap",
-                                                                columnGap: 1,
-                                                                rowGap: 1,
-                                                                mt: 1,
-                                                            }}
-                                                        >
                                                             {message.citations.map(
                                                                 (citation, index) => (
-                                                                    <Paper
+                                                                    <Box
                                                                         key={`${citation.documentId}-${citation.pageNumber}-${index}`}
-                                                                        variant="outlined"
                                                                         sx={{
-                                                                            px: 1.5,
-                                                                            py: 0.75,
+                                                                            display: "flex",
+                                                                            alignItems: "center",
+                                                                            gap: 0.5,
+                                                                            px: 1.25,
+                                                                            py: 0.5,
+                                                                            borderRadius: "10px",
+                                                                            color: "primary.dark",
+                                                                            bgcolor: "primary.light",
                                                                         }}
                                                                     >
+                                                                        <DescriptionOutlinedIcon
+                                                                            sx={{ fontSize: 14 }}
+                                                                        />
                                                                         <Typography variant="caption">
                                                                             {citation.filename}
-
                                                                             {citation.pageNumber != null
                                                                                 ? ` · Page ${citation.pageNumber}`
                                                                                 : ""}
                                                                         </Typography>
-                                                                    </Paper>
+                                                                    </Box>
                                                                 )
                                                             )}
-                                                        </Stack>
-                                                    </Box>
-                                                )}
-                                        </Box>
+                                                        </Box>
+                                                    )}
 
-                                        {message.role === "USER" && (
-                                            <Avatar
-                                                sx={{
-                                                    bgcolor: "#0F766E",
-                                                    width: 34,
-                                                    height: 34,
-                                                }}
-                                            >
-                                                {user?.name
-                                                    ?.charAt(0)
-                                                    ?.toUpperCase() || "U"}
-                                            </Avatar>
-                                        )}
-                                    </Stack>
-                                ))}
+                                                {!isUser && (
+                                                    <Tooltip
+                                                        title={
+                                                            copiedId === message.id
+                                                                ? "Copied"
+                                                                : "Copy answer"
+                                                        }
+                                                    >
+                                                        <IconButton
+                                                            size="small"
+                                                            aria-label="Copy answer"
+                                                            onClick={() => handleCopy(message)}
+                                                            sx={{ mt: 0.5 }}
+                                                        >
+                                                            {copiedId === message.id ? (
+                                                                <CheckIcon
+                                                                    color="success"
+                                                                    sx={{ fontSize: 16 }}
+                                                                />
+                                                            ) : (
+                                                                <ContentCopyIcon sx={{ fontSize: 16 }} />
+                                                            )}
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                )}
+                                            </Box>
+                                        </Box>
+                                    );
+                                })}
 
                                 {/* AI typing indicator */}
-
                                 {sending && <TypingIndicator />}
                             </Stack>
                         )}
@@ -1578,53 +1489,40 @@ useEffect(() => {
                     </Box>
                 </Box>
 
-                {/* -------------------------------------- */}
                 {/* Message composer */}
-                {/* -------------------------------------- */}
-
-                <Box
-                    sx={{
-                        px: { xs: 1.5, sm: 3 },
-                        pb: 1.5,
-                        pt: 1,
-                        bgcolor: "#F8FAFC",
-                        flexShrink: 0,
-                    }}
-                >
+                <Box sx={{ px: { xs: 1.5, sm: 3 }, pb: 1.5, pt: 1, flexShrink: 0 }}>
                     <Box
                         component="form"
                         onSubmit={sendMessage}
-                        sx={{
-                            maxWidth: 850,
-                            mx: "auto",
-                        }}
+                        sx={{ maxWidth: 850, mx: "auto" }}
                     >
-                        <Stack
+                        <Paper
+                            variant="outlined"
                             sx={{
-                                flexDirection: "row",
+                                display: "flex",
                                 alignItems: "flex-end",
-                                gap: 1.5,
+                                gap: 1,
+                                p: 1,
+                                pl: 2,
+                                borderRadius: "20px",
+                                boxShadow: "0 4px 16px rgba(15,23,42,0.06)",
+                                "&:focus-within": { borderColor: "primary.main" },
                             }}
                         >
-                            <TextField
+                            <InputBase
                                 fullWidth
                                 multiline
                                 maxRows={5}
-                                sx={{
-                                    "& .MuiOutlinedInput-root": {
-                                        borderRadius: "25px",
-                                        bgcolor: "#FFFFFF",
-                                    },
-                                }}
+                                inputRef={inputRef}
+                                inputProps={{ "aria-label": "Message" }}
+                                sx={{ py: 1 }}
                                 placeholder={
                                     activeConversationId
                                         ? "Ask a follow-up question..."
                                         : "Ask anything about your documents..."
                                 }
                                 value={input}
-                                onChange={(event) =>
-                                    setInput(event.target.value)
-                                }
+                                onChange={(event) => setInput(event.target.value)}
                                 disabled={sending || creating || loading}
                                 onKeyDown={(event) => {
                                     if (
@@ -1633,55 +1531,43 @@ useEffect(() => {
                                         !event.nativeEvent.isComposing
                                     ) {
                                         event.preventDefault();
-
-                                        const form =
-                                            event.currentTarget.closest("form");
-
-                                        form?.requestSubmit();
+                                        event.currentTarget
+                                            .closest("form")
+                                            ?.requestSubmit();
                                     }
                                 }}
                             />
 
                             <IconButton
                                 type="submit"
-                                color="primary"
+                                aria-label="Send message"
                                 disabled={
-                                    !input.trim() ||
-                                    sending ||
-                                    creating ||
-                                    loading
+                                    !input.trim() || sending || creating || loading
                                 }
                                 sx={{
-                                    bgcolor: "primary.main",
-                                    color: "#FFFFFF",
-                                    width: 48,
-                                    height: 48,
+                                    width: 40,
+                                    height: 40,
                                     flexShrink: 0,
-                                    "&:hover": {
-                                        bgcolor: "primary.dark",
-                                    },
+                                    color: "#FFFFFF",
+                                    bgcolor: "primary.main",
+                                    "&:hover": { bgcolor: "primary.dark" },
                                     "&.Mui-disabled": {
                                         bgcolor: "#E2E8F0",
                                         color: "#94A3B8",
                                     },
                                 }}
                             >
-                                <SendIcon />
+                                <SendIcon fontSize="small" />
                             </IconButton>
-                        </Stack>
+                        </Paper>
 
                         <Typography
                             variant="caption"
                             color="text.secondary"
-                            sx={{
-                                display: "block",
-                                textAlign: "center",
-                                mt: 1,
-                            }}
+                            sx={{ display: "block", textAlign: "center", mt: 1 }}
                         >
-                            AI responses may be inaccurate. Verify
-                            important information against the cited
-                            documents.
+                            AI responses may be inaccurate. Verify important
+                            information against the cited documents.
                         </Typography>
                     </Box>
                 </Box>

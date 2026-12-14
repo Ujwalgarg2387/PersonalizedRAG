@@ -1,29 +1,29 @@
 "use client";
 
-
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
+  DialogContentText,
   DialogTitle,
-  Divider,
   FormControl,
   IconButton,
   InputLabel,
   MenuItem,
+  Paper,
+  Rating,
   Select,
   Stack,
   Switch,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -31,9 +31,10 @@ import type { SelectChangeEvent } from "@mui/material/Select";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import MemoryIcon from "@mui/icons-material/Memory";
 
 import { memoryApi } from "@/lib/memoryApi";
+import SettingsHeader from "@/components/settings/SettingsHeader";
 import type {
   UserMemory as Memory,
   MemoryCategory,
@@ -52,6 +53,19 @@ const emptyForm: CreateMemoryRequest = {
   content: "",
   category: "OTHER",
   importance: 3,
+};
+
+const categoryStyles: Record<MemoryCategory, { color: string; bg: string }> = {
+  PROFILE: { color: "#4338CA", bg: "#EEF2FF" },
+  PREFERENCE: { color: "#0F766E", bg: "#F0FDFA" },
+  PROJECT: { color: "#1D4ED8", bg: "#EFF6FF" },
+  GOAL: { color: "#B45309", bg: "#FEF3C7" },
+  OTHER: { color: "#475569", bg: "#F1F5F9" },
+};
+
+const cardSx = {
+  borderRadius: "16px",
+  boxShadow: "0 1px 2px rgba(15,23,42,0.04)",
 };
 
 function formatDate(value: string): string {
@@ -78,6 +92,9 @@ export default function MemoriesPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingMemory, setEditingMemory] = useState<Memory | null>(null);
   const [form, setForm] = useState<CreateMemoryRequest>(emptyForm);
+
+  const [pendingDelete, setPendingDelete] = useState<Memory | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [filter, setFilter] = useState<
     "ALL" | "ACTIVE" | "INACTIVE"
@@ -228,13 +245,8 @@ export default function MemoriesPage() {
   };
 
   const handleDelete = async (memory: Memory) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to permanently delete this memory?"
-    );
-
-    if (!confirmed) return;
-
     try {
+      setDeleting(true);
       setError("");
       setSuccess("");
 
@@ -248,334 +260,268 @@ export default function MemoriesPage() {
     } catch (err) {
       console.error("Failed to delete memory:", err);
       setError("Unable to delete this memory.");
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
     }
   };
 
+  const stats = [
+    { label: "Total", value: memories.length },
+    { label: "Active", value: activeCount },
+    {
+      label: "From conversations",
+      value: memories.filter((memory) => memory.sourceType !== "MANUAL").length,
+    },
+  ];
+
   return (
-    <Box
-      sx={{
-        maxWidth: 1000,
-        mx: "auto",
-        px: { xs: 2, sm: 3 },
-        py: { xs: 3, sm: 5 },
-      }}
-    >
-      <Stack spacing={3}>
-        <Stack
+    <>
+    <SettingsHeader
+      icon={<MemoryIcon />}
+      title="Manage Memories"
+      description="Review what your assistant remembers to personalize its responses."
+      action={
+        <Button
+          variant="contained"
+          startIcon={<AddIcon />}
+          onClick={openCreateDialog}
           sx={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 2,
+            flexShrink: 0,
+            bgcolor: "#fff",
+            color: "primary.dark",
+            "&:hover": { bgcolor: "#EEF2FF" },
           }}
         >
-          <Box>
-            <Button
-              component={Link}
-              href="/settings"
-              startIcon={<ArrowBackIcon />}
-              sx={{ mb: 1, px: 0 }}
-            >
-              Back to Settings
-            </Button>
+          Add Memory
+        </Button>
+      }
+    />
 
-            <Typography
-              variant="h4"
-              sx={{ fontWeight: 700 }}
-            >
-              Manage Memories
-            </Typography>
+    {error && !dialogOpen && (
+      <Alert severity="error" onClose={() => setError("")} sx={{ mb: 2 }}>
+        {error}
+      </Alert>
+    )}
 
-            <Typography
-              variant="body2"
-              sx={{
-                mt: 0.75,
-                color: "text.secondary",
-              }}
-            >
-              Review and manage the information your assistant remembers to
-              personalize its responses.
-            </Typography>
-          </Box>
+    {success && (
+      <Alert severity="success" onClose={() => setSuccess("")} sx={{ mb: 2 }}>
+        {success}
+      </Alert>
+    )}
 
+    {/* STATISTICS */}
+    <Box
+      sx={{
+        display: "grid",
+        gridTemplateColumns: "repeat(3, 1fr)",
+        gap: { xs: 1, sm: 2 },
+        mb: 3,
+      }}
+    >
+      {stats.map((stat) => (
+        <Paper
+          key={stat.label}
+          variant="outlined"
+          sx={{ ...cardSx, p: { xs: 1.5, sm: 2.5 } }}
+        >
+          <Typography variant="h5">{loading ? "–" : stat.value}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {stat.label}
+          </Typography>
+        </Paper>
+      ))}
+    </Box>
+
+    {/* FILTER */}
+    <ToggleButtonGroup
+      exclusive
+      size="small"
+      color="primary"
+      value={filter}
+      onChange={(_, value) => {
+        if (value) setFilter(value);
+      }}
+      aria-label="Filter memories"
+      sx={{ mb: 2, bgcolor: "#fff" }}
+    >
+      <ToggleButton value="ALL" sx={{ px: 2 }}>All</ToggleButton>
+      <ToggleButton value="ACTIVE" sx={{ px: 2 }}>Active</ToggleButton>
+      <ToggleButton value="INACTIVE" sx={{ px: 2 }}>Inactive</ToggleButton>
+    </ToggleButtonGroup>
+
+    {/* LIST */}
+    {loading ? (
+      <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
+        <CircularProgress />
+      </Box>
+    ) : filteredMemories.length === 0 ? (
+      <Paper variant="outlined" sx={{ ...cardSx, py: 6, px: 2, textAlign: "center" }}>
+        <MemoryIcon color="disabled" sx={{ fontSize: 40 }} />
+        <Typography variant="h6" sx={{ mt: 1 }}>
+          No memories found
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {filter === "ALL"
+            ? "Your assistant has not saved any memories yet. You can add one manually."
+            : `There are no ${filter.toLowerCase()} memories.`}
+        </Typography>
+
+        {filter === "ALL" && (
           <Button
-            variant="contained"
+            variant="outlined"
             startIcon={<AddIcon />}
             onClick={openCreateDialog}
+            sx={{ mt: 2 }}
           >
-            Add Memory
+            Add your first memory
           </Button>
-        </Stack>
-
-        {error && !dialogOpen && (
-          <Alert severity="error" onClose={() => setError("")}>
-            {error}
-          </Alert>
         )}
+      </Paper>
+    ) : (
+      <Stack sx={{ gap: 2 }}>
+        {filteredMemories.map((memory) => {
+          const style = categoryStyles[memory.category] ?? categoryStyles.OTHER;
 
-        {success && (
-          <Alert severity="success" onClose={() => setSuccess("")}>
-            {success}
-          </Alert>
-        )}
-
-        <Card variant="outlined">
-          <CardContent>
-            <Stack
+          return (
+            <Paper
+              key={memory.id}
+              variant="outlined"
               sx={{
-                flexDirection: { xs: "column", sm: "row" },
-                alignItems: { xs: "flex-start", sm: "center" },
-                justifyContent: "space-between",
-                gap: 2,
+                ...cardSx,
+                p: { xs: 2, sm: 2.5 },
+                bgcolor: memory.active ? "#fff" : "#F8FAFC",
               }}
             >
-              <Box>
-                <Typography
-                  variant="h6"
-                  sx={{ fontWeight: 600 }}
-                >
-                  Your memories
-                </Typography>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 1.5 }}>
+                <Chip
+                  size="small"
+                  label={formatCategory(memory.category)}
+                  sx={{ color: style.color, bgcolor: style.bg, fontWeight: 600 }}
+                />
+                <Rating
+                  size="small"
+                  readOnly
+                  value={memory.importance}
+                  aria-label={`Importance ${memory.importance} of 5`}
+                />
 
-                <Typography
-                  variant="body2"
-                  sx={{ color: "text.secondary" }}
+                <Box sx={{ flex: 1 }} />
+
+                <Tooltip
+                  title={memory.active ? "Deactivate memory" : "Activate memory"}
                 >
-                  {activeCount} active out of {memories.length} total memories
-                </Typography>
+                  <Switch
+                    checked={memory.active}
+                    onChange={() => void handleToggleStatus(memory)}
+                    size="small"
+                    slotProps={{
+                      input: {
+                        "aria-label": memory.active
+                          ? "Deactivate memory"
+                          : "Activate memory",
+                      },
+                    }}
+                  />
+                </Tooltip>
               </Box>
 
-              <FormControl size="small" sx={{ minWidth: 150 }}>
-                <InputLabel id="memory-filter-label">
-                  Show
-                </InputLabel>
-                <Select
-                  labelId="memory-filter-label"
-                  value={filter}
-                  label="Show"
-                  onChange={(event) =>
-                    setFilter(
-                      event.target.value as
-                      | "ALL"
-                      | "ACTIVE"
-                      | "INACTIVE"
-                    )
-                  }
-                >
-                  <MenuItem value="ALL">All memories</MenuItem>
-                  <MenuItem value="ACTIVE">Active</MenuItem>
-                  <MenuItem value="INACTIVE">Inactive</MenuItem>
-                </Select>
-              </FormControl>
-            </Stack>
-          </CardContent>
-        </Card>
-
-        {loading ? (
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "center",
-              py: 8,
-            }}
-          >
-            <CircularProgress />
-          </Box>
-        ) : filteredMemories.length === 0 ? (
-          <Card variant="outlined">
-            <CardContent>
-              <Stack
-                sx={{ py: 5, textAlign: "center", gap: 1.5, alignItems: "center" }}
-              >
-                <Typography sx={{ variant: "h6", fontWeight: 600 }}>
-                  No memories found
-                </Typography>
-
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ maxWidth: 420 }}
-                >
-                  {filter === "ALL"
-                    ? "Your assistant has not saved any memories yet. You can add one manually."
-                    : "There are no $DIL10 memories."}
-                </Typography>
-
-                {filter === "ALL" && (
-                  <Button
-                    variant="outlined"
-                    startIcon={<AddIcon />}
-                    onClick={openCreateDialog}
-                    sx={{ mt: 1 }}
-                  >
-                    Add your first memory
-                  </Button>
-                )}
-              </Stack>
-            </CardContent>
-          </Card>
-        ) : (
-          <Stack spacing={2}>
-            {filteredMemories.map((memory) => (
-              <Card
-                key={memory.id}
-                variant="outlined"
+              <Typography
                 sx={{
-                  opacity: memory.active ? 1 : 0.7,
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                  lineHeight: 1.7,
+                  color: memory.active ? "text.primary" : "text.secondary",
                 }}
               >
-                <CardContent>
-                  <Stack spacing={2}>
-                    <Stack
+                {memory.content}
+              </Typography>
+
+              <Box
+                sx={{
+                  mt: 1.5,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 1,
+                }}
+              >
+                <Typography variant="caption" color="text.secondary">
+                  {memory.sourceType === "MANUAL"
+                    ? "Manually added"
+                    : "From conversation"}
+                  {" · "}
+                  {formatDate(memory.updatedAt)}
+                  {!memory.active && " · Inactive"}
+                </Typography>
+
+                <Box sx={{ display: "flex", flexShrink: 0 }}>
+                  <Tooltip title="Edit memory">
+                    <IconButton
+                      size="small"
+                      onClick={() => openEditDialog(memory)}
+                      aria-label="Edit memory"
+                    >
+                      <EditOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+
+                  <Tooltip title="Delete memory">
+                    <IconButton
+                      size="small"
+                      onClick={() => setPendingDelete(memory)}
+                      aria-label="Delete memory"
                       sx={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: 2,
+                        "&:hover": { color: "error.main", bgcolor: "#FEF2F2" },
                       }}
                     >
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography
-                          variant="body1"
-                          sx={{
-                            whiteSpace: "pre-wrap",
-                            overflowWrap: "anywhere",
-                            lineHeight: 1.7,
-                          }}
-                        >
-                          {memory.content}
-                        </Typography>
-                      </Box>
-
-                      <Stack
-                        sx={{
-                          flexDirection: "row",
-                          gap: 0.5,
-                        }}
-                      >
-                        <Tooltip title="Edit memory">
-                          <IconButton
-                            size="small"
-                            onClick={() => openEditDialog(memory)}
-                            aria-label="Edit memory"
-                          >
-                            <EditOutlinedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-
-                        <Tooltip title="Delete memory">
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => handleDelete(memory)}
-                            aria-label="Delete memory"
-                          >
-                            <DeleteOutlineIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      </Stack>
-                    </Stack>
-
-                    <Divider />
-
-                    <Stack
-                      sx={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        flexWrap: "wrap",
-                        gap: 2,
-                      }}
-                    >
-                      <Stack
-                        sx={{
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          gap: 1,
-                        }}
-                      >
-                        <Chip
-                          size="small"
-                          label={formatCategory(memory.category)}
-                          variant="outlined"
-                        />
-
-                        <Chip
-                          size="small"
-                          label={`Importance: ${memory.importance}/5`}
-                        variant="outlined"
-/>
-
-                        <Chip
-                          size="small"
-                          label={
-                            memory.sourceType === "MANUAL"
-                              ? "Manually added"
-                              : "From conversation"
-                          }
-                          color={
-                            memory.sourceType === "MANUAL"
-                              ? "default"
-                              : "info"
-                          }
-                          variant="outlined"
-                        />
-
-                        <Chip
-                          size="small"
-                          label={memory.active ? "Active" : "Inactive"}
-                          color={memory.active ? "success" : "default"}
-                        />
-                      </Stack>
-
-                      <Stack
-                        sx={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 1,
-                        }}
-                      >
-                        <Typography
-                          variant="caption"
-                          sx={{ color: "text.secondary" }}
-                        >
-                          {formatDate(memory.updatedAt)}
-                        </Typography>
-
-                        <Tooltip
-                          title={
-                            memory.active
-                              ? "Deactivate memory"
-                              : "Activate memory"
-                          }
-                        >
-                          <Switch
-                            checked={memory.active}
-                            onChange={() =>
-                              void handleToggleStatus(memory)
-                            }
-                            size="small"
-                            slotProps={{
-                              input: {
-                                "aria-label": memory.active
-                                  ? "Deactivate memory"
-                                  : "Activate memory",
-                              },
-                            }}
-                          />
-                        </Tooltip>
-                      </Stack>
-                    </Stack>
-                  </Stack>
-                </CardContent>
-              </Card>
-            ))}
-          </Stack>
-        )}
+                      <DeleteOutlineIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </Box>
+              </Box>
+            </Paper>
+          );
+        })}
       </Stack>
+    )}
 
+      {/* DELETE CONFIRMATION */}
+      <Dialog
+        open={pendingDelete !== null}
+        onClose={() => {
+          if (!deleting) setPendingDelete(null);
+        }}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>Delete memory?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            This will permanently delete the memory. This action cannot be
+            undone.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button
+            color="inherit"
+            onClick={() => setPendingDelete(null)}
+            disabled={deleting}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={deleting}
+            onClick={() => pendingDelete && void handleDelete(pendingDelete)}
+          >
+            {deleting ? "Deleting..." : "Delete"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ADD / EDIT */}
       <Dialog
         open={dialogOpen}
         onClose={closeDialog}
@@ -635,31 +581,27 @@ export default function MemoriesPage() {
             </FormControl>
 
             <Box>
-              <Typography
-                variant="body2"
-                
-                sx={{ mb: 1, fontWeight:600 }}
-              >
+              <Typography variant="body2" sx={{ mb: 0.5, fontWeight: 600 }}>
                 Importance
               </Typography>
 
-              <FormControl fullWidth>
-                <Select
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                <Rating
+                  name="importance"
                   value={form.importance}
-                  onChange={(event) =>
-                    setForm((previous) => ({
-                      ...previous,
-                      importance: Number(event.target.value),
-                    }))
-                  }
-                >
-                  {[1, 2, 3, 4, 5].map((value) => (
-                    <MenuItem key={value} value={value}>
-                      {value} {value === 1 ? "(Low)" : value === 5 ? "(High)" : ""}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+                  onChange={(_, value) => {
+                    if (value) {
+                      setForm((previous) => ({
+                        ...previous,
+                        importance: value,
+                      }));
+                    }
+                  }}
+                />
+                <Typography variant="caption" color="text.secondary">
+                  {form.importance}/5 (1 is low, 5 is high)
+                </Typography>
+              </Box>
             </Box>
           </Stack>
         </DialogContent>
@@ -684,6 +626,6 @@ export default function MemoriesPage() {
           </Button>
         </DialogActions>
       </Dialog>
-    </Box>
+    </>
   );
 }

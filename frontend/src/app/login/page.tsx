@@ -7,14 +7,20 @@ import {
   Alert,
   Box,
   Button,
-  Container,
-  Paper,
+  CircularProgress,
+  IconButton,
+  InputAdornment,
   TextField,
   Typography,
 } from "@mui/material";
+import MailOutlinedIcon from "@mui/icons-material/MailOutlined";
+import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 
 import api from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
+import AuthShell from "@/components/AuthShell";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,6 +28,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -31,10 +38,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const response = await api.post("/auth/login", {
-        email,
-        password,
-      });
+      const response = await api.post("/auth/login", { email, password });
 
       login(response.data.accessToken, response.data.user);
 
@@ -42,9 +46,11 @@ export default function LoginPage() {
       // so wipe the credentials before leaving it.
       setEmail("");
       setPassword("");
+      setShowPassword(false);
+
       // Remove focus while the page is still visible, so MUI's
-// focused state is reset before the page gets hidden.
-(document.activeElement as HTMLElement | null)?.blur();
+      // focused state is reset before the page gets hidden.
+      (document.activeElement as HTMLElement | null)?.blur();
 
       router.push("/");
     } catch (err: any) {
@@ -54,72 +60,100 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-};
+  };
 
   return (
-    <Container maxWidth="sm">
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <Paper elevation={3} sx={{ p: 5, width: "100%" }}>
-          <Typography variant="h4" gutterBottom>
-            Welcome back
-          </Typography>
+    <AuthShell
+      title="Welcome back"
+      subtitle="Sign in to your personal AI assistant."
+    >
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {error}
+        </Alert>
+      )}
 
-          <Typography color="text.secondary" sx={{ mb: 3 }}>
-            Sign in to your personal AI assistant.
-          </Typography>
+      <Box component="form" onSubmit={handleLogin}>
+        <TextField
+          label="Email"
+          type="email"
+          autoComplete="email"
+          fullWidth
+          required
+          margin="normal"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <MailOutlinedIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            },
+          }}
+        />
 
-          {error && (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {error}
-            </Alert>
-          )}
+        <TextField
+          label="Password"
+          type={showPassword ? "text" : "password"}
+          autoComplete="current-password"
+          fullWidth
+          required
+          margin="normal"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <LockOutlinedIcon fontSize="small" />
+                </InputAdornment>
+              ),
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton
+                    edge="end"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword((value) => !value)}
+                  >
+                    {showPassword ? (
+                      <VisibilityOffOutlinedIcon fontSize="small" />
+                    ) : (
+                      <VisibilityOutlinedIcon fontSize="small" />
+                    )}
+                  </IconButton>
+                </InputAdornment>
+              ),
+            },
+          }}
+        />
 
-          <Box component="form" onSubmit={handleLogin}>
-            <TextField
-              label="Email"
-              type="email"
-              fullWidth
-              required
-              margin="normal"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-
-            <TextField
-              label="Password"
-              type="password"
-              fullWidth
-              required
-              margin="normal"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-
-            <Button
-              type="submit"
-              variant="contained"
-              fullWidth
-              size="large"
-              disabled={loading}
-              sx={{ mt: 3, py: 1.3 }}
-            >
-              {loading ? "Signing in..." : "Sign in"}
-            </Button>
-          </Box>
-
-          <Typography sx={{ textAlign: "center", mt: 3 }}>
-            Don't have an account?{" "}
-            <Link href="/register">Create one</Link>
-          </Typography>
-        </Paper>
+        <Button
+          type="submit"
+          variant="contained"
+          fullWidth
+          size="large"
+          disabled={loading}
+          startIcon={
+            loading ? <CircularProgress size={18} color="inherit" /> : null
+          }
+          sx={{ mt: 3, py: 1.3 }}
+        >
+          {loading ? "Signing in..." : "Sign in"}
+        </Button>
       </Box>
-    </Container>
+
+      <Typography color="text.secondary" sx={{ textAlign: "center", mt: 3 }}>
+        Don&apos;t have an account?{" "}
+        <Box
+          component={Link}
+          href="/register"
+          sx={{ color: "primary.main", fontWeight: 600, textDecoration: "none" }}
+        >
+          Create one
+        </Box>
+      </Typography>
+    </AuthShell>
   );
 }
