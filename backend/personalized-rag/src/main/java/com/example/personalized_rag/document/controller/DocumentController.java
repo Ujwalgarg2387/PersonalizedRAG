@@ -1,6 +1,7 @@
 package com.example.personalized_rag.document.controller;
 
 import com.example.personalized_rag.document.dto.DocumentResponse;
+import com.example.personalized_rag.document.dto.DocumentStorageResponse;
 import com.example.personalized_rag.document.service.DocumentService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -45,6 +46,19 @@ public class DocumentController {
                 documentService.getAllDocuments(userId)
         );
     }
+
+
+    @GetMapping("/storage")
+    public ResponseEntity<DocumentStorageResponse> getStorageUsage(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID userId = UUID.fromString(jwt.getClaimAsString("userId"));
+
+        return ResponseEntity.ok(
+                documentService.getStorageUsage(userId)
+        );
+    }
+
 
     @GetMapping("/{id}")
     public ResponseEntity<DocumentResponse> getDocument(

@@ -6,6 +6,11 @@ import com.example.personalized_rag.document.entity.DocumentStatus;
 import com.example.personalized_rag.document.repository.DocumentRepository;
 import com.example.personalized_rag.user.entity.User;
 import com.example.personalized_rag.user.repository.UserRepository;
+import com.example.personalized_rag.document.dto.DocumentStorageResponse;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -137,6 +142,85 @@ public class DocumentService {
                 .map(DocumentResponse::from)
                 .toList();
     }
+
+
+    @Transactional(readOnly = true)
+    public DocumentStorageResponse getStorageUsage(UUID userId) {
+
+        List<Document> documents =
+                documentRepository.findAllByUser_IdOrderByCreatedAtDesc(userId);
+
+        Map<String, Long> sizeByType = new LinkedHashMap<>();
+        Map<String, Integer> countByType = new LinkedHashMap<>();
+
+        sizeByType.put("PDF", 0L);
+        sizeByType.put("DOCX", 0L);
+        sizeByType.put("TXT", 0L);
+
+        countByType.put("PDF", 0);
+        countByType.put("DOCX", 0);
+        countByType.put("TXT", 0);
+
+        List<DocumentStorageResponse.DocumentFileSize> files =
+                new ArrayList<>();
+
+        long totalStorageUsed = 0L;
+
+        for (Document document : documents) {
+
+            String filename = document.getOriginalFilename();
+            String extension = getExtension(filename);
+
+            String fileType = switch (extension) {
+                case ".pdf" -> "PDF";
+                case ".docx" -> "DOCX";
+                case ".txt" -> "TXT";
+                default -> null;
+            };
+
+            // Ignore unsupported file types, if any legacy records exist.
+            if (fileType == null) {
+                continue;
+            }
+
+            Long fileSize = document.getFileSize();
+
+            sizeByType.merge(fileType, fileSize, Long::sum);
+            countByType.merge(fileType, 1, Integer::sum);
+
+            totalStorageUsed += fileSize;
+
+            files.add(
+                    new DocumentStorageResponse.DocumentFileSize(
+                            document.getId(),
+                            filename,
+                            fileType,
+                            fileSize
+                    )
+            );
+        }
+
+        Map<String, DocumentStorageResponse.FileTypeStorage> storageByType =
+                new LinkedHashMap<>();
+
+        for (String type : List.of("PDF", "DOCX", "TXT")) {
+            storageByType.put(
+                    type,
+                    new DocumentStorageResponse.FileTypeStorage(
+                            countByType.get(type),
+                            sizeByType.get(type)
+                    )
+            );
+        }
+
+        return new DocumentStorageResponse(
+                totalStorageUsed,
+                files.size(),
+                storageByType,
+                files
+        );
+    }
+
 
     @Transactional(readOnly = true)
     public DocumentResponse getDocument(UUID documentId, UUID userId) {
