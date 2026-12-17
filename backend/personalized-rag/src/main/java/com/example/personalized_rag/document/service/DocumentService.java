@@ -7,6 +7,8 @@ import com.example.personalized_rag.document.repository.DocumentRepository;
 import com.example.personalized_rag.user.entity.User;
 import com.example.personalized_rag.user.repository.UserRepository;
 import com.example.personalized_rag.document.dto.DocumentStorageResponse;
+
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -18,6 +20,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -233,6 +241,95 @@ public class DocumentService {
 
         return DocumentResponse.from(document);
     }
+
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<Resource> downloadDocument(UUID documentId, UUID userId) {
+        return getDocumentFile(documentId, userId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<Resource> previewDocument(UUID documentId, UUID userId) {
+        return getDocumentFile(documentId, userId, true);
+    }
+
+    private ResponseEntity<Resource> getDocumentFile(
+            UUID documentId,
+            UUID userId,
+            boolean preview
+    ) {
+        Document document = documentRepository
+                .findByIdAndUser_Id(documentId, userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Document not found"
+                ));
+
+        String filename = document.getOriginalFilename();
+        String extension = getExtension(filename);
+
+        MediaType mediaType = switch (extension) {
+            case ".pdf" -> MediaType.APPLICATION_PDF;
+            case ".txt" -> MediaType.TEXT_PLAIN;
+            case ".docx" -> MediaType.parseMediaType(
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            );
+            default -> MediaType.APPLICATION_OCTET_STREAM;
+        };
+
+        if (preview && !extension.equals(".pdf") && !extension.equals(".txt")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Preview is available only for PDF and TXT files"
+            );
+        }
+
+        Path filePath = Paths.get(document.getStoragePath())
+                .toAbsolutePath()
+                .normalize();
+
+        // Ensure the requested file belongs to the configured storage directory.
+        if (!filePath.startsWith(storageLocation)) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Invalid document storage path"
+            );
+        }
+
+        if (!Files.isRegularFile(filePath)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Document file not found"
+            );
+        }
+
+        try {
+            Resource resource = new FileSystemResource(filePath);
+
+            ContentDisposition disposition = preview
+                    ? ContentDisposition.inline()
+                    .filename(filename, StandardCharsets.UTF_8)
+                    .build()
+                    : ContentDisposition.attachment()
+                    .filename(filename, StandardCharsets.UTF_8)
+                    .build();
+
+            return ResponseEntity.ok()
+                    .contentType(mediaType)
+                    .contentLength(Files.size(filePath))
+                    .header(
+                            HttpHeaders.CONTENT_DISPOSITION,
+                            disposition.toString()
+                    )
+                    .body(resource);
+
+        } catch (IOException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Could not read document file"
+            );
+        }
+    }
+
 
     @Transactional
     public void deleteDocument(UUID documentId, UUID userId) {

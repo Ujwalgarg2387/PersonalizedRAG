@@ -14,7 +14,6 @@ import {
   Divider,
   Drawer,
   IconButton,
-  LinearProgress,
   List,
   ListItemButton,
   ListItemIcon,
@@ -30,6 +29,8 @@ import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutlined";
 import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
+import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import TaskAltIcon from "@mui/icons-material/TaskAlt";
 import LogoutIcon from "@mui/icons-material/Logout";
@@ -41,6 +42,12 @@ import { chatApi } from "@/lib/chatApi";
 import { documentApi } from "@/lib/documentApi";
 import { useAuthStore } from "@/store/authStore";
 import { Brand } from "@/components/AuthShell";
+import DocumentPreviewDialog, {
+  type PreviewTarget,
+} from "@/components/documents/DocumentPreviewDialog";
+import IndexingPipeline, {
+  type PipelinePhase,
+} from "@/components/documents/IndexingPipeline";
 import type { Conversation } from "@/app/types/chat";
 import type { DocumentItem } from "@/app/types/document";
 
@@ -125,6 +132,14 @@ export default function DashboardPage() {
   const [actionDocumentId, setActionDocumentId] = useState<string | null>(
     null
   );
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(
+    null
+  );
+  const [pipeline, setPipeline] = useState<{
+    id: number;
+    filename: string;
+    phase: PipelinePhase;
+  } | null>(null);
 
   // ==================== LOAD DASHBOARD ====================
 
@@ -170,11 +185,12 @@ export default function DashboardPage() {
     setConversations([]);
     setNotice("");
     setPageError("");
+    setPipeline(null);
     setLoading(true);
 
     logout();
     router.replace("/login");
-};
+  };
 
   // ==================== DOCUMENT UPLOAD ====================
 
@@ -201,27 +217,23 @@ export default function DashboardPage() {
     }
 
     setUploading(true);
+    const run = { id: Date.now(), filename: file.name };
+    setPipeline({ ...run, phase: "uploading" });
 
     try {
       const uploadedDocument = await documentApi.uploadDocument(file);
-
-      setNoticeType("info");
-      setNotice("Document uploaded. Starting indexing...");
+      setPipeline({ ...run, phase: "indexing" });
 
       try {
         await documentApi.indexDocument(uploadedDocument.id);
-
-        setNoticeType("success");
-        setNotice("Document uploaded and indexed successfully.");
+        setPipeline({ ...run, phase: "done" });
       } catch {
-        setNoticeType("warning");
-        setNotice(
-          "Document uploaded, but indexing failed. You can retry indexing from the document list."
-        );
+        setPipeline({ ...run, phase: "failed" });
       }
 
       await loadDashboard();
     } catch (error: any) {
+      setPipeline(null);
       setPageError(
         error.response?.data?.message || "Document upload failed."
       );
@@ -271,6 +283,28 @@ export default function DashboardPage() {
       );
     } finally {
       setActionDocumentId(null);
+    }
+  };
+
+  // ==================== DOWNLOAD DOCUMENT ====================
+
+  const handleDownload = async (item: DocumentItem) => {
+    setPageError("");
+
+    try {
+      const blob = await documentApi.downloadDocument(item.id);
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = item.originalFilename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setPageError("Unable to download this document.");
     }
   };
 
@@ -353,8 +387,8 @@ export default function DashboardPage() {
       return;
     }
 
-    if (target === "conversations-section"){
-      router.push("/chat")
+    if (target === "conversations-section") {
+      router.push("/chat");
       return;
     }
 
@@ -690,7 +724,14 @@ export default function DashboardPage() {
                 onChange={handleUpload}
               />
 
-              {uploading && <LinearProgress sx={{ mt: 1.5, borderRadius: "10px" }} />}
+              {pipeline && (
+                <IndexingPipeline
+                  key={pipeline.id}
+                  phase={pipeline.phase}
+                  filename={pipeline.filename}
+                  onClose={() => setPipeline(null)}
+                />
+              )}
 
               {loading ? (
                 <Box sx={{ mt: 2 }}>
@@ -765,6 +806,28 @@ export default function DashboardPage() {
                                 {actionDocumentId === item.id ? "Indexing..." : "Retry indexing"}
                               </Button>
                             )}
+
+                            <IconButton
+                              size="small"
+                              title="Preview document"
+                              aria-label={`Preview ${item.originalFilename}`}
+                              onClick={() =>
+                                setPreviewTarget({ id: item.id, filename: item.originalFilename })
+                              }
+                              sx={{ color: "text.secondary" }}
+                            >
+                              <VisibilityOutlinedIcon fontSize="small" />
+                            </IconButton>
+
+                            <IconButton
+                              size="small"
+                              title="Download document"
+                              aria-label={`Download ${item.originalFilename}`}
+                              onClick={() => handleDownload(item)}
+                              sx={{ color: "text.secondary" }}
+                            >
+                              <DownloadOutlinedIcon fontSize="small" />
+                            </IconButton>
 
                             <IconButton
                               size="small"
@@ -844,6 +907,11 @@ export default function DashboardPage() {
           </Box>
         </Container>
       </Box>
+
+      <DocumentPreviewDialog
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
     </Box>
   );
 }

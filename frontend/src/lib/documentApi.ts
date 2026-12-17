@@ -28,6 +28,22 @@ export const documentApi = {
     );
   },
 
+  previewDocument: async (documentId: string): Promise<Blob> => {
+    const response = await api.get<Blob>(
+      `${DOCUMENT_ENDPOINT}/${documentId}/preview`, {
+      responseType: "blob",
+    });
+    return response.data;
+  },
+
+  downloadDocument: async (documentId: string): Promise<Blob> => {
+    const response = await api.get<Blob>(
+      `${DOCUMENT_ENDPOINT}/${documentId}/download`, {
+      responseType: "blob",
+    });
+    return response.data;
+  },
+
   deleteDocument: async (documentId: string): Promise<void> => {
     await api.delete(
       `${DOCUMENT_ENDPOINT}/${documentId}`

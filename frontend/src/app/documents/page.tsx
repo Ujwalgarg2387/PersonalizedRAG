@@ -31,6 +31,8 @@ import {
 
 import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
+import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutlined";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
@@ -43,6 +45,12 @@ import SearchIcon from "@mui/icons-material/Search";
 import { documentApi } from "@/lib/documentApi";
 import { useAuthStore } from "@/store/authStore";
 import { Brand } from "@/components/AuthShell";
+import DocumentPreviewDialog, {
+  type PreviewTarget,
+} from "@/components/documents/DocumentPreviewDialog";
+import IndexingPipeline, {
+  type PipelinePhase,
+} from "@/components/documents/IndexingPipeline";
 import type {
   DocumentItem,
   DocumentStorageResponse,
@@ -158,6 +166,11 @@ export default function DocumentsPage() {
   const [pageError, setPageError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("ALL");
+  const [pipeline, setPipeline] = useState<{
+  id: number;
+  filename: string;
+  phase: PipelinePhase;
+} | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -167,6 +180,9 @@ export default function DocumentsPage() {
     "success"
   );
   const [actionDocumentId, setActionDocumentId] = useState<string | null>(
+    null
+  );
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(
     null
   );
 
@@ -228,33 +244,27 @@ export default function DocumentsPage() {
     }
 
     setUploading(true);
+const run = { id: Date.now(), filename: file.name };
+setPipeline({ ...run, phase: "uploading" });
 
-    try {
-      const uploadedDocument = await documentApi.uploadDocument(file);
+try {
+  const uploadedDocument = await documentApi.uploadDocument(file);
+  setPipeline({ ...run, phase: "indexing" });
 
-      setNoticeType("info");
-      setNotice("Document uploaded. Starting indexing...");
+  try {
+    await documentApi.indexDocument(uploadedDocument.id);
+    setPipeline({ ...run, phase: "done" });
+  } catch {
+    setPipeline({ ...run, phase: "failed" });
+  }
 
-      try {
-        await documentApi.indexDocument(uploadedDocument.id);
-
-        setNoticeType("success");
-        setNotice("Document uploaded and indexed successfully.");
-      } catch {
-        setNoticeType("warning");
-        setNotice(
-          "Document uploaded, but indexing failed. You can retry indexing from the document list."
-        );
-      }
-
-      await loadDocuments();
-    } catch (error: any) {
-      setPageError(
-        error.response?.data?.message || "Document upload failed."
-      );
-    } finally {
-      setUploading(false);
-    }
+  await loadDocuments();
+} catch (error: any) {
+  setPipeline(null);
+  setPageError(error.response?.data?.message || "Document upload failed.");
+} finally {
+  setUploading(false);
+}
   };
 
   const handleUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -298,6 +308,28 @@ export default function DocumentsPage() {
       );
     } finally {
       setActionDocumentId(null);
+    }
+  };
+
+  // ==================== DOWNLOAD DOCUMENT ====================
+
+  const handleDownload = async (item: DocumentItem) => {
+    setPageError("");
+
+    try {
+      const blob = await documentApi.downloadDocument(item.id);
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = item.originalFilename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setPageError("Unable to download this document.");
     }
   };
 
@@ -678,7 +710,14 @@ export default function DocumentsPage() {
               onChange={handleUpload}
             />
 
-            {uploading && <LinearProgress sx={{ mt: 1.5, borderRadius: "10px" }} />}
+          {pipeline && (
+  <IndexingPipeline
+    key={pipeline.id}
+    phase={pipeline.phase}
+    filename={pipeline.filename}
+    onClose={() => setPipeline(null)}
+  />
+)}
           </Paper>
 
           {/* ALL DOCUMENTS */}
@@ -816,6 +855,28 @@ export default function DocumentsPage() {
 
                           <IconButton
                             size="small"
+                            title="Preview document"
+                            aria-label={`Preview ${item.originalFilename}`}
+                            onClick={() =>
+                              setPreviewTarget({ id: item.id, filename: item.originalFilename })
+                            }
+                            sx={{ color: "text.secondary" }}
+                          >
+                            <VisibilityOutlinedIcon fontSize="small" />
+                          </IconButton>
+
+                          <IconButton
+                            size="small"
+                            title="Download document"
+                            aria-label={`Download ${item.originalFilename}`}
+                            onClick={() => handleDownload(item)}
+                            sx={{ color: "text.secondary" }}
+                          >
+                            <DownloadOutlinedIcon fontSize="small" />
+                          </IconButton>
+
+                          <IconButton
+                            size="small"
                             title="Delete document"
                             aria-label={`Delete ${item.originalFilename}`}
                             onClick={() => handleDelete(item.id)}
@@ -837,6 +898,11 @@ export default function DocumentsPage() {
           </Paper>
         </Container>
       </Box>
+
+      <DocumentPreviewDialog
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
     </Box>
   );
 }

@@ -69,6 +69,9 @@ import api from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { Brand } from "@/components/AuthShell";
 import { chatApi } from "@/lib/chatApi";
+import DocumentPreviewDialog, {
+    type PreviewTarget,
+} from "@/components/documents/DocumentPreviewDialog";
 import type {
     Conversation,
     Citation,
@@ -266,6 +269,10 @@ function ChatContent() {
     // Sidebar search and copy button
     const [search, setSearch] = useState("");
     const [copiedId, setCopiedId] = useState<string | null>(null);
+
+    // Document opened from a citation.
+    const [previewTarget, setPreviewTarget] =
+        useState<PreviewTarget | null>(null);
 
     const [profileMenuAnchor, setProfileMenuAnchor] =
         useState<null | HTMLElement>(null);
@@ -1422,8 +1429,21 @@ useEffect(() => {
 
                                                             {message.citations.map(
                                                                 (citation, index) => (
-                                                                    <Box
+                                                                    <ButtonBase
                                                                         key={`${citation.documentId}-${citation.pageNumber}-${index}`}
+                                                                        onClick={() =>
+                                                                            setPreviewTarget({
+                                                                                id: citation.documentId,
+                                                                                filename: citation.filename,
+                                                                                pageNumber: citation.pageNumber,
+                                                                            })
+                                                                        }
+                                                                        title="Open document"
+                                                                        aria-label={`Open ${citation.filename}${
+                                                                            citation.pageNumber != null
+                                                                                ? ` page ${citation.pageNumber}`
+                                                                                : ""
+                                                                        }`}
                                                                         sx={{
                                                                             display: "flex",
                                                                             alignItems: "center",
@@ -1433,6 +1453,8 @@ useEffect(() => {
                                                                             borderRadius: "10px",
                                                                             color: "primary.dark",
                                                                             bgcolor: "primary.light",
+                                                                            cursor: "pointer",
+                                                                            "&:hover": { bgcolor: "#E0E7FF" },
                                                                         }}
                                                                     >
                                                                         <DescriptionOutlinedIcon
@@ -1444,7 +1466,7 @@ useEffect(() => {
                                                                                 ? ` · Page ${citation.pageNumber}`
                                                                                 : ""}
                                                                         </Typography>
-                                                                    </Box>
+                                                                    </ButtonBase>
                                                                 )
                                                             )}
                                                         </Box>
@@ -1729,6 +1751,11 @@ useEffect(() => {
                     </Button>
                 </DialogActions>
             </Dialog>
+
+            <DocumentPreviewDialog
+                target={previewTarget}
+                onClose={() => setPreviewTarget(null)}
+            />
         </Box>
     );
 }
