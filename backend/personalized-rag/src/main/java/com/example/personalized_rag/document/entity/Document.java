@@ -42,6 +42,9 @@ public class Document {
     @Column(nullable = false, length = 30)
     private DocumentStatus status = DocumentStatus.UPLOADED;
 
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
     @Column(name = "error_message")
     private String errorMessage;
 

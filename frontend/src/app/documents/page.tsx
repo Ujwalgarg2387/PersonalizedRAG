@@ -249,6 +249,29 @@ setPipeline({ ...run, phase: "uploading" });
 
 try {
   const uploadedDocument = await documentApi.uploadDocument(file);
+
+  // Same file already indexed: backend returned the existing document.
+  // Nothing to embed, so just show success.
+  if (uploadedDocument.status === "COMPLETED") {
+  setPipeline(null);
+  setNoticeType("info");
+  setNotice(
+    `"${uploadedDocument.originalFilename}" is already in your documents and ready to use.`
+  );
+  await loadDocuments();
+  return;
+}
+
+  // Same file is being indexed right now (e.g. from another tab).
+  if (uploadedDocument.status === "PROCESSING") {
+    setPipeline(null);
+    setNoticeType("info");
+    setNotice("This document is already being processed.");
+    await loadDocuments();
+    return;
+  }
+
+  // UPLOADED (new file) or FAILED (earlier attempt): index it.
   setPipeline({ ...run, phase: "indexing" });
 
   try {
@@ -337,8 +360,8 @@ try {
 
   const handleDelete = async (documentId: string) => {
     const confirmed = window.confirm(
-      "Are you sure you want to delete this document?"
-    );
+  "Delete this document? It will also be removed from your knowledge base, and chat will no longer use it."
+);
 
     if (!confirmed) return;
 

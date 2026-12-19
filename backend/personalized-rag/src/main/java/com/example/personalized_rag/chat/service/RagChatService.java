@@ -7,6 +7,7 @@ import com.example.personalized_rag.chat.entity.MessageCitation;
 import com.example.personalized_rag.chat.entity.MessageRole;
 import com.example.personalized_rag.chat.repository.ConversationRepository;
 import com.example.personalized_rag.chat.repository.MessageRepository;
+import com.example.personalized_rag.document.repository.DocumentRepository;
 import com.example.personalized_rag.memory.service.MemoryExtractionService;
 import com.example.personalized_rag.user.entity.User;
 import com.example.personalized_rag.user.entity.UserPreference;
@@ -47,6 +48,7 @@ public class RagChatService {
     private final MemoryExtractionService memoryExtractionService;
     private final MemoryRetrievalService memoryRetrievalService;
     private final ChatMessagePersistenceService chatMessagePersistenceService;
+    private final DocumentRepository documentRepository;
 
     public RagChatService(
             ChatClient.Builder chatClientBuilder,
@@ -57,7 +59,8 @@ public class RagChatService {
             UserPreferenceRepository userPreferenceRepository,
             MemoryExtractionService memoryExtractionService,
             MemoryRetrievalService memoryRetrievalService,
-            ChatMessagePersistenceService chatMessagePersistenceService
+            ChatMessagePersistenceService chatMessagePersistenceService,
+            DocumentRepository documentRepository
     ) {
         this.chatClient = chatClientBuilder.build();
         this.vectorStore = vectorStore;
@@ -68,6 +71,7 @@ public class RagChatService {
         this.memoryExtractionService = memoryExtractionService;
         this.memoryRetrievalService = memoryRetrievalService;
         this.chatMessagePersistenceService = chatMessagePersistenceService;
+        this.documentRepository = documentRepository;
     }
 
     public Conversation createConversation(UUID userId, String requestedTitle) {
@@ -210,6 +214,7 @@ public class RagChatService {
             SearchRequest searchRequest = SearchRequest.builder()
                     .query(question)
                     .topK(5)
+                    .similarityThreshold(0.6)
                     .filterExpression(
                             "user_id == '" + userId + "'"
                     )
@@ -217,6 +222,12 @@ public class RagChatService {
 
             List<Document> retrievedDocuments =
                     vectorStore.similaritySearch(searchRequest);
+            retrievedDocuments.forEach(d -> log.info(
+                    "Retrieved chunk from {} (page {}) score={}",
+                    d.getMetadata().get("source_filename"),
+                    d.getMetadata().get("page_number"),
+                    d.getScore()
+            ));
 
             // Defense in depth: discard any result without the
             // expected user ID in its metadata.
@@ -285,10 +296,9 @@ public class RagChatService {
                         
                         No relevant document chunks were found for this question.
                         
-                        You may answer using general knowledge, conversation
-                        history and relevant saved memories.
-                        
-                        Do not fabricate document content or citations.
+                        Start your answer with exactly this one sentence:
+                        "I couldn't find any relevant document in your uploads, but here's the answer from my general knowledge."
+                        Then answer the question. Do not fabricate document content or citations.
                         """;
 
             } else {
@@ -301,6 +311,11 @@ public class RagChatService {
 
             String personalizationInstructions =
                     buildPersonalizationInstructions(userId);
+
+            List<String> documentNames = documentRepository.findCompletedFilenames(userId);
+            String documentList = documentNames.isEmpty()
+                    ? "None"
+                    : String.join(", ", documentNames);
 
             // 8. Generate the answer using Gemini.
             String systemPrompt = """
@@ -342,6 +357,17 @@ public class RagChatService {
                     
                     10. Maintain accuracy, clarity and relevance.
                     
+                    11. The user's currently indexed documents are listed in <user_documents>.
+                        Earlier messages may mention documents that are no longer uploaded.
+                        Do not treat those as available. If <user_documents> says "None",
+                        the user has no indexed documents yet; say so when you tell them you
+                        found nothing in their uploads.
+                    12. Use retrieved document context only if it directly helps answer the
+                        question. If the retrieved chunks do not actually help, treat it as
+                        "nothing found": do not describe what those chunks contain or what they
+                        lack. Instead, follow the notice instruction for when no relevant
+                        document chunks were found.
+                    
                     """ + personalizationInstructions;
 
             String userPrompt = """
@@ -358,6 +384,11 @@ public class RagChatService {
                     %s
                     </user_memories>
                     
+                    Currently indexed documents:
+                    <user_documents>
+                    %s
+                    </user_documents>
+                    
                     Current question:
                     %s
                     
@@ -369,6 +400,7 @@ public class RagChatService {
                     history,
                     context,
                     memoryContext,
+                    documentList,
                     question
             );
 

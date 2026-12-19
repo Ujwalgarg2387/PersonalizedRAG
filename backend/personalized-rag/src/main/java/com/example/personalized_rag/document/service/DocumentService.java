@@ -13,6 +13,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -26,6 +31,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.ai.vectorstore.VectorStore;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -39,6 +45,7 @@ public class DocumentService {
     private final DocumentRepository documentRepository;
     private final UserRepository userRepository;
     private final Path storageLocation;
+    private final VectorStore vectorStore;
 
     private static final Set<String> ALLOWED_EXTENSIONS =
             Set.of(".pdf", ".docx", ".txt");
@@ -46,10 +53,12 @@ public class DocumentService {
     public DocumentService(
             DocumentRepository documentRepository,
             UserRepository userRepository,
+            VectorStore vectorStore,
             @Value("${app.storage.location}") String storageLocation
     ) {
         this.documentRepository = documentRepository;
         this.userRepository = userRepository;
+        this.vectorStore = vectorStore;
         this.storageLocation = Paths.get(storageLocation)
                 .toAbsolutePath()
                 .normalize();
@@ -105,6 +114,15 @@ public class DocumentService {
                         HttpStatus.NOT_FOUND, "User not found"
                 ));
 
+        String contentHash = sha256(file);
+
+        Optional<Document> existing =
+                documentRepository.findByUser_IdAndContentHash(userId, contentHash);
+
+        if (existing.isPresent()) {
+            return DocumentResponse.from(existing.get());
+        }
+
         String storedFilename = UUID.randomUUID() + extension;
         Path destination = storageLocation.resolve(storedFilename)
                 .normalize();
@@ -123,6 +141,7 @@ public class DocumentService {
             document.setOriginalFilename(safeFilename);
             document.setContentType(file.getContentType());
             document.setFileSize(file.getSize());
+            document.setContentHash(contentHash);
             document.setStoragePath(destination.toString());
             document.setStatus(DocumentStatus.UPLOADED);
 
@@ -138,6 +157,22 @@ public class DocumentService {
             throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR,
                     "Could not store uploaded file"
+            );
+        }
+    }
+
+    private String sha256(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (IOException | NoSuchAlgorithmException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "Could not read uploaded file"
             );
         }
     }
@@ -339,6 +374,15 @@ public class DocumentService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Document not found"
                 ));
+
+        try {
+            vectorStore.delete("document_id == '" + documentId + "'");
+        } catch (Exception exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Could not delete document embeddings"
+            );
+        }
 
         try {
             Files.deleteIfExists(Paths.get(document.getStoragePath()));

@@ -221,25 +221,46 @@ export default function DashboardPage() {
     setPipeline({ ...run, phase: "uploading" });
 
     try {
-      const uploadedDocument = await documentApi.uploadDocument(file);
-      setPipeline({ ...run, phase: "indexing" });
+  const uploadedDocument = await documentApi.uploadDocument(file);
 
-      try {
-        await documentApi.indexDocument(uploadedDocument.id);
-        setPipeline({ ...run, phase: "done" });
-      } catch {
-        setPipeline({ ...run, phase: "failed" });
-      }
+  // Same file already indexed: backend returned the existing document.
+  // Nothing to embed, so just show success.
+  if (uploadedDocument.status === "COMPLETED") {
+  setPipeline(null);
+  setNoticeType("info");
+  setNotice(
+    `"${uploadedDocument.originalFilename}" is already in your documents and ready to use.`
+  );
+  await loadDashboard();
+  return;
+}
 
-      await loadDashboard();
-    } catch (error: any) {
-      setPipeline(null);
-      setPageError(
-        error.response?.data?.message || "Document upload failed."
-      );
-    } finally {
-      setUploading(false);
-    }
+  // Same file is being indexed right now (e.g. from another tab).
+  if (uploadedDocument.status === "PROCESSING") {
+    setPipeline(null);
+    setNoticeType("info");
+    setNotice("This document is already being processed.");
+    await loadDashboard();
+    return;
+  }
+
+  // UPLOADED (new file) or FAILED (earlier attempt): index it.
+  setPipeline({ ...run, phase: "indexing" });
+
+  try {
+    await documentApi.indexDocument(uploadedDocument.id);
+    setPipeline({ ...run, phase: "done" });
+  } catch {
+    setPipeline({ ...run, phase: "failed" });
+  }
+
+  await loadDashboard();
+} catch (error: any) {
+  setPipeline(null);
+  setPageError(error.response?.data?.message || "Document upload failed.");
+} finally {
+  setUploading(false);
+}
   };
 
   const handleUpload = (event: React.ChangeEvent<HTMLInputElement>) => {

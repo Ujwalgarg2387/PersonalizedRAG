@@ -22,6 +22,8 @@ public class DocumentIndexingService {
     private final DocumentRepository documentRepository;
     private final DocumentTextExtractor textExtractor;
     private final VectorStore vectorStore;
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(DocumentIndexingService.class);
 
     private final TokenTextSplitter textSplitter =
             TokenTextSplitter.builder()
@@ -152,6 +154,8 @@ public class DocumentIndexingService {
                 );
             }
 
+            log.info("Total chunks to embed: {}", indexedChunks.size());
+
             // Step 5: Generate embeddings and store in pgvector.
             vectorStore.add(indexedChunks);
 
@@ -171,6 +175,13 @@ public class DocumentIndexingService {
             );
 
         } catch (Exception exception) {
+            // Remove any chunks stored before the failure so a retry has no duplicates.
+            try {
+                vectorStore.delete("document_id == '" + documentId + "'");
+            } catch (Exception cleanupException) {
+                log.warn("Could not clean partial vectors for document {}: {}",
+                        documentId, cleanupException.getMessage());
+            }
 
             document.setStatus(DocumentStatus.FAILED);
             document.setErrorMessage(
