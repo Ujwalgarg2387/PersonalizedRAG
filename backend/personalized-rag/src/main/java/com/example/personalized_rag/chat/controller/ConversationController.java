@@ -68,7 +68,7 @@ public class ConversationController {
     ) {
         UUID userId = UUID.fromString(jwt.getClaimAsString("userId"));
 
-        ragChatService.deleteConversation(conversationId, userId);
+        ragChatService.deleteConversation(userId, conversationId);
 
         return ResponseEntity.noContent().build();
     }
